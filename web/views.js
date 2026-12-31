@@ -46,8 +46,8 @@ function compareCards(v){
  const q=v.quota,w=q?.windows?.find(w=>w.minutes===10080)||q?.windows?.[0];
  const live=w&&!w.invalid&&w.reset>v.now;
  const r=live?+(100-w.used).toFixed(2):0;
- const when=live&&v.now-q.time>6*HOUR?'<small>旧快照 · 点击查看</small>':live?`<small>${time(w.reset)} 重置</small>`:`<small>${w?'等待新的用量快照':'日志暂无额度快照'}</small>`;
- pieces.push(act('goto',`<div class="kicker"><span class="tileicon">${icon('quota',16)}</span>${w?windowName(w.minutes)+'额度剩余':'剩余额度'}${icon('right',14)}</div><div class="big">${live?r+'%':'—'}</div><div class="change">${when}</div><div class="gauge"><svg viewBox="0 0 60 60" fill="none" stroke-width="6"><circle cx="30" cy="30" r="25" stroke="var(--track)"/><circle cx="30" cy="30" r="25" stroke="var(--orange)" stroke-linecap="round" pathLength="100" stroke-dasharray="${r} 100" transform="rotate(-90 30 30)" opacity="${r?1:0}"/></svg></div>`,'card kpi k3','quota',`title="${accountLabel(q?.account)} · 额度快照 · ${time(q?.time,true)}"`));
+ const when=live&&v.now-(w.time??q.time)>6*HOUR?'<small>旧快照 · 点击查看</small>':live?`<small>${time(w.reset)} 重置</small>`:`<small>${w?'等待新的用量快照':'日志暂无额度快照'}</small>`;
+ pieces.push(act('goto',`<div class="kicker"><span class="tileicon">${icon('quota',16)}</span>${w?windowName(w.minutes)+'额度剩余':'剩余额度'}${icon('right',14)}</div><div class="big">${live?r+'%':'—'}</div><div class="change">${when}</div><div class="gauge"><svg viewBox="0 0 60 60" fill="none" stroke-width="6"><circle cx="30" cy="30" r="25" stroke="var(--track)"/><circle cx="30" cy="30" r="25" stroke="var(--orange)" stroke-linecap="round" pathLength="100" stroke-dasharray="${r} 100" transform="rotate(-90 30 30)" opacity="${r?1:0}"/></svg></div>`,'card kpi k3','quota',`title="${accountLabel(q?.account)} · 额度快照 · ${time(w?.time??q?.time,true)}"`));
  return `<div class="cards">${pieces.join('')}</div>`
 }
 function filters(v){
@@ -260,6 +260,7 @@ function detail(v){
  const total=v.detail.total,per=30,page=v.dialogPage;
  const rows=items.map((c,i)=>`<tr><td>${act('one',time(c.t,true),'link',i)}</td><td>${esc(human(c.model))}<small>${role[c.kind]} · ${esc(c.effort)}</small></td><td>${num(c.i-c.c)}</td><td>${num(c.c)}</td><td>${num(c.o)}</td><td>${num(c.q)}</td><td>${num(c.total)}</td><td>${c.price?money(c.price.total,4):'未计价'}</td></tr>`);
  return modal(title,`<div class="subhead">${num(total.total)} Token · 缓存命中 ${pct(total.c,total.i)} · ${formatCost(total)}<small>点击时间查看单次调用详情</small></div>
+ <div id="snapshotNote" class="row wrap" hidden><small id="snapshotText">有新记录，当前明细与导出仍使用打开时的快照。</small>${act('freshDetail','刷新明细','link')}</div>
  ${items.length?table(['调用时间','模型 / 来源','未命中输入','缓存命中','输出','其中推理','总 Token','API 等值'],rows,'details')+pagination(total.n,page,per,'dialogPage'):empty()}`,act('exportDetail',icon('export',16)+'导出当前明细','btn primary','',items.length?'':'disabled'),true)
 }
 function one(v,i){

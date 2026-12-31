@@ -270,3 +270,6 @@ dt{color:var(--muted)}dd{text-align:right;overflow-wrap:anywhere}
 @media(max-width:380px){.paceGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 @media(max-width:640px){.preference{flex-wrap:wrap;gap:12px}.preference>div:first-child{flex:1 1 180px}.preference small{line-height:1.55}.desktop h2{font-size:15px}.desktop .pill{font-size:11px}}
+#snapshotNote[hidden]{display:none}
+#snapshotNote{margin:8px 0 14px;background:var(--accent);padding:9px 12px;border-radius:9px;justify-content:space-between}
+#snapshotNote small{color:var(--ink)}

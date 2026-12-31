@@ -230,6 +230,66 @@ class Database(unittest.TestCase):
         self.assertEqual(self.idx.stats()["records"], 0)
         self.assertTrue(moved.exists())
 
+    def test_open_snapshot_survives_inserts_and_expires(self):
+        from types import SimpleNamespace
+        from snapshots import Snapshots, Expired
+
+        m = SimpleNamespace(folder=self.root, settings=self.cfg, titles={}, paths={})
+        pool = Snapshots(limit=2, ttl=60)
+        self.addCleanup(pool.sweep, True)
+        with pool.reader(m, "detail", {}) as r:
+            first = r.detail()
+        token = first["snapshot"]
+        with self.log.open("ab") as f:
+            f.write(item(self.first + timedelta(hours=1)))
+        self.idx.scan()
+        self.assertEqual(self.idx.stats()["records"], 66)
+        seen = first["items"]
+        for n in (2, 3):
+            with pool.reader(m, "detail", {"snapshot": token, "page": n}) as r:
+                seen += r.detail()["items"]
+        self.assertEqual(len(seen), 65)
+        self.assertEqual(len({x[1][0] for x in seen}), 65)
+        with pool.reader(m, "csv", {"snapshot": token}) as r:
+            self.assertEqual(r.csv(io.StringIO()), 65)
+        with (
+            patch("snapshots.monotonic", return_value=1e15),
+            self.assertRaises(Expired),
+        ):
+            with pool.reader(m, "detail", {"snapshot": token}):
+                pass
+        self.assertFalse(pool.open)
+
+    def test_unmounted_source_survives_scan_and_restart(self):
+        temp = self.root / "disconnected"
+        self.home.rename(temp)
+        self.assertTrue(self.idx.scan())
+        self.assertEqual(self.idx.stats()["records"], 65)
+        self.assertEqual(self.idx.stats()["offline"], 1)
+        self.idx.close()
+        self.idx = storage.Index([self.home], self.root)
+        self.idx.scan()
+        self.assertEqual(self.idx.stats()["records"], 65)
+        temp.rename(self.home)
+        self.assertTrue(self.idx.scan())
+        self.assertEqual(self.idx.stats()["offline"], 0)
+        self.assertEqual(self.idx.stats()["records"], 65)
+
+    def test_calendar_boundary(self):
+        t = datetime(2026, 12, 31, 23, 59, 59).astimezone()
+        self.log.write_bytes(self.meta + item(t) + item(t + timedelta(seconds=1)))
+        self.idx.scan()
+        point = int((t + timedelta(seconds=1)).timestamp() * 1000)
+        for unit in ["hour", "day", "month"]:
+            result = self.report(unit=unit, now=point).query()
+            self.assertEqual([b["total"] for b in result["bins"]], [110, 110])
+        self.assertEqual(
+            self.report(route="overview", now=point).query()["cards"]["month"]["x"][
+                "n"
+            ],
+            1,
+        )
+
 
 class Desktop(unittest.TestCase):
     def test_preferences_and_delta(self):

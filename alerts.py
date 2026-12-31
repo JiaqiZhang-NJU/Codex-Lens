@@ -13,7 +13,11 @@ def quiet(hours, now):
 
 
 def messages(q, w, cfg, now):
-    if w.get("invalid") or now >= w["reset"] or not 0 <= now - q["time"] <= HOUR:
+    if (
+        w.get("invalid")
+        or now >= w["reset"]
+        or not 0 <= now - w.get("time", q["time"]) <= HOUR
+    ):
         return []
     left = round(100 - w["used"], 4)
     notices = [

@@ -138,7 +138,10 @@ class Report:
         self.projects = {}
         self.rates = {**RATES, **settings["rates"]}
         self.db = sqlite3.connect(
-            (folder / "usage.db").resolve().as_uri() + "?mode=ro", uri=True, timeout=15
+            (folder / "usage.db").resolve().as_uri() + "?mode=ro",
+            uri=True,
+            timeout=15,
+            check_same_thread=False,
         )
         self.db.row_factory = sqlite3.Row
         try:
@@ -439,7 +442,13 @@ class Report:
             self.thread(row[0])
             self.project(row[1])
             items.append([row[0], list(row)[2:]])
-        return dict(items=items, total=total, page=page, **self.metadata())
+        return dict(
+            items=items,
+            total=total,
+            page=page,
+            snapshot=getattr(self, "snapshot", None),
+            **self.metadata(),
+        )
 
     def csv(self, fp):
         search = self.route in ("projects", "sessions", "models") and bool(self.search)

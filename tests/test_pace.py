@@ -53,6 +53,21 @@ class PaceTests(unittest.TestCase):
         self.assertIsNone(current(rec(3, 9, reset=self.start))["end"])
         self.assertEqual(current(rec(3, 30, reset=r + 1000))["count"], 4)
 
+    def test_partial_snapshot_uses_separate_timestamps(self):
+        t = self.start
+        rows = [
+            (t, "pro", [[300, t + 4 * H, 55], [10080, t + 100 * H, 95]], "a"),
+            (t + 2 * H, "pro", [[300, t + 4 * H, 65]], "a"),
+        ]
+        q = metrics.forecast(rows, [])
+        short, week = q["windows"]
+        self.assertEqual([short["time"], week["time"]], [t + 2 * H, t])
+        self.assertFalse(alerts.messages(q, week, metrics.settings({}), t + 2 * H))
+        after = (t + 3 * H, "plus", [[300, t + 4 * H, 32]], "a")
+        self.assertEqual(len(metrics.forecast(rows + [after], [])["windows"]), 1)
+        another = (t + 3 * H, "pro", [[300, t + 4 * H, 32]], "b")
+        self.assertEqual(len(metrics.forecast(rows + [another], [])["windows"]), 1)
+
     def test_bad_settings(self):
         for item in [
             {"thresholds": ["5"]},

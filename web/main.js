@@ -34,7 +34,7 @@ function toast(msg,ms=2500){
 }
 async function request(path,post){
  const r=await fetch(path,post!==undefined?{method:'POST',headers:{'X-Lens':'1','Content-Type':'application/json'},body:JSON.stringify(post)}:{});
- if(!r.ok)throw new Error('HTTP '+r.status);
+ if(!r.ok)throw Object.assign(new Error('HTTP '+r.status),{status:r.status});
  return await r.json()
 }
 function hideTip(){tip.style.display='none'}
@@ -153,7 +153,17 @@ function paint(){
  }
  if(y!==scrollY)window.scrollTo(0,y)
 }
+let lastPulse=0,detailSerial=0;
+function updateNote(expired=false){
+ const d=v.detail,el=$('#snapshotNote');
+ if(!d||!el)return;
+ d.expired=expired||!!d.expired;
+ el.hidden=!(d.expired||d.rev!==lastPulse);
+ if(d.expired)$('#snapshotText').textContent='快照已到期。请刷新后再翻页或导出。'
+}
+function forget(d){if(d?.params.snapshot)request('forget',{snapshot:d.params.snapshot}).catch(()=>{})}
 function status(p){
+ lastPulse=p.rev;updateNote();
  v.tray=p.tray;v.startup=p.startup;
  if(p.notice&&p.notice.at!==noticeAt&&Date.now()-p.notice.at<20000){
   noticeAt=p.notice.at;toast(p.notice.message,8500)
@@ -242,6 +252,7 @@ async function download(report=false,detail=false){
  }else{
   toast('正在导出所有匹配记录…');
   const r=await fetch('csv',{method:'POST',headers:{'X-Lens':'1','Content-Type':'application/json'},body:JSON.stringify(p)});
+  if(detail&&r.status===409){updateNote(true);return}
   if(!r.ok)throw Error('HTTP '+r.status);
   if(r.headers.get('X-Count')==='0'){toast('没有可导出的记录');return}
   blob=await r.blob()
@@ -252,11 +263,17 @@ async function download(report=false,detail=false){
  toast(report?'已生成 '+num(items.length)+' 条记录':'已生成完整明细')
 }
 async function showDetail(title,params,page=1){
- const data=await request('detail',{...params,page});
+ const seq=++detailSerial,old=v.detail;
+ const at=old&&params.snapshot?old.rev:lastPulse;
+ let data;
+ try{data=await request('detail',{...params,page})}
+ catch(err){if(err.status===409){updateNote(true);return}throw err}
+ if(seq!==detailSerial){if(!params.snapshot)forget({params:data});return}
+ if(!params.snapshot&&old)forget(old);
  applyMeta(data);
  const items=data.items.map(([sid,call])=>rows({sessions:[{...v.byID.get(sid),calls:[call]}],rates:v.data.rates},v.cfg).all[0]);
- v.detail={title,items,total:data.total,params};v.dialogPage=data.page;
- open(detail(v))
+ v.detail={title,items,total:data.total,params:{...params,snapshot:data.snapshot},rev:at};v.dialogPage=data.page;
+ open(detail(v));updateNote()
 }
 function validatePrices(){
  const rates=Object.create(null);
@@ -370,7 +387,8 @@ async function handle(btn){
   return showDetail(label(k,v.unit,true)+' · 调用明细',{...query(),a:Math.max(v.a,k),b:Math.min(v.b,add(k,1,v.unit)),search:''})
  }
  case 'one':return open(one(v,+x));
- case 'back':return open(detail(v));
+ case 'back':open(detail(v));return updateNote();
+ case 'freshDetail':return showDetail(v.detail.title,{...v.detail.params,snapshot:undefined});
  case 'page':v.page=+x;await render();$('.rankbox')?.scrollIntoView({block:'start'});return;
  case 'dialogPage':return showDetail(v.detail.title,v.detail.params,+x);
  case 'export':return download();
@@ -435,7 +453,7 @@ document.addEventListener('scroll',hideTip,true);
 document.addEventListener('pointerleave',hideTip);
 dlg.addEventListener('close',()=>{
  if(lastFocus?.isConnected)lastFocus.focus({preventScroll:true});
- v.detail=null;
+ ++detailSerial;forget(v.detail);v.detail=null;
  if(pending){pending=false;sync()}
 });
 $('#menu').innerHTML=icon('menu');

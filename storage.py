@@ -115,6 +115,7 @@ class Index:
         self.folder = folder
         self.roots = roots
         self.errors = {}
+        self.offline = set()
         self.retained = 0
         self.count = 0
         self.titles = {}
@@ -208,8 +209,22 @@ class Index:
 
     def scan(self, progress=lambda *a: None, stop=lambda: False):
         found = logs.discover(self.roots)
+        # A temporarily unmounted root is not evidence of a deleted file.
+        unavailable = {
+            root / sub
+            for root in self.roots
+            for sub in ("sessions", "archived_sessions")
+            if not (root / sub).is_dir()
+        }
+        offline = {
+            p for p in unavailable if any(f.is_relative_to(p) for f in self.files)
+        }
+        if self.reset and offline and self.files:
+            raise OSError("Source unavailable, cancelling rebuild")
+        changed_sources = offline != self.offline
+        self.offline = offline
         self.count = len(found)
-        changed = self.read_titles()
+        changed = self.read_titles() or changed_sources
         dirty = {}
         db = self.db
         with db:
@@ -242,7 +257,10 @@ class Index:
                 else:
                     db.execute("DELETE FROM state WHERE k='restored'")
             self.retained = len(retained)
-            self.count += self.retained
+            retained.update(
+                f for f in missing if any(f.is_relative_to(p) for p in offline)
+            )
+            self.count += len(retained)
             for path in missing - retained:
                 old = self.files.pop(path)
                 self.remove(old["fid"])
@@ -455,6 +473,7 @@ class Index:
             files=self.count,
             loaded=len(self.files),
             errors=self.errors,
+            offline=len(self.offline),
             retained=self.retained,
             compressed=sum(p.suffix == ".zst" for p in self.files),
             archived=sum("archived_sessions" in p.parts for p in self.files),
@@ -503,7 +522,9 @@ class Index:
     def quotas(self):
         cache = self.setting("quotas")
         if cache is not None:
-            return json.loads(cache)
+            cached = json.loads(cache)
+            if all("time" in w for q in cached for w in q["windows"]):
+                return cached
         # Limit the working set to one account and the history relevant to its forecast.
         reports = []
         for account, latest in self.db.execute(

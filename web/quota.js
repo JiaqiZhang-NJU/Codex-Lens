@@ -5,10 +5,11 @@ const decimal=x=>x==null?'—':x.toFixed(2);
 const key=(q,w)=>(q.account||'anonymous')+'/'+w.minutes;
 
 function budget(q,w,cfg,now){
- const valid=!w.invalid&&now<w.reset&&now>=q.time-120000;
- const fresh=valid&&now-q.time<=6*HOUR;
+ const stamp=w.time??q.time;
+ const valid=!w.invalid&&now<w.reset&&now>=stamp-120000;
+ const fresh=valid&&now-stamp<=6*HOUR;
  const left=100-w.used,suggest=fresh?left/Math.max(1,(w.reset-now)/DAY):null;
- const spent=fresh&&day(now)===day(q.time)?w.today.spent:null;
+ const spent=fresh&&day(now)===day(stamp)?w.today.spent:null;
  const custom=cfg.budgets[key(q,w)],limit=custom??suggest;
  const over=spent==null?null:spent-limit;
  const live=fresh&&w.end>now&&left>0;
@@ -18,7 +19,7 @@ function management(v){
  const q=v.quota;
  const options=Object.fromEntries([['','最近活跃账号'],...v.data.quotas.map(q=>[q.account||'anonymous',accountLabel(q.account)])]);
  if(v.filters.account&&!(v.filters.account in options))options[v.filters.account]='所选账号无额度记录';
- const tools=`<div class="filterline"><div class="row wrap">${select('quotaAccount',options,v.filters.account,'额度账号')}<small>${q?`${accountLabel(q.account)} · ${esc(q.plan||'Codex')} · ${time(q.time,true)}`:'与账号筛选同步'}</small></div>${act('budget',icon('settings',16)+'预算与提醒')}</div>`;
+ const tools=`<div class="filterline"><div class="row wrap">${select('quotaAccount',options,v.filters.account,'额度账号')}<small>${q?`${accountLabel(q.account)} · ${esc(q.plan||'Codex')} · 最近更新 ${time(q.time,true)}`:'与账号筛选同步'}</small></div>${act('budget',icon('settings',16)+'预算与提醒')}</div>`;
  if(!q?.windows?.length)return tools+`<section class="card">${empty('没有可用的 Codex 额度快照')}<p>使用订阅账号完成一次会话后，若日志返回额度信息，这里会自动更新。</p></section>`;
  const w=q.windows.find(w=>String(w.minutes)===v.window)||q.windows.find(w=>w.minutes===10080)||q.windows[0];
  const {valid,fresh,left,suggest,spent,custom,limit,over,live}=budget(q,w,v.cfg,v.now);
@@ -42,9 +43,9 @@ function management(v){
  const speeds=rates.map((r,i)=>`<div><small>${paceNames[i]}</small><b>${decimal(r)}</b><div class="track"><i style="width:${(r||0)/max*100}%"></i></div></div>`).join('');
  const until=valid?'距重置 '+duration(w.reset-v.now):'旧快照已停用';
  const horizon=live&&w.bounds[0]<w.reset?bound(w.bounds[0])+' 至 '+bound(w.bounds[1]):live?'两种情景均可用至重置':'等待有效预测';
- const forecast=live?[1,3].filter(h=>q.time+h*HOUR<=w.reset).map(h=>`未来 ${h} 小时约用 ${decimal(Math.min(left,h*(h===1?w.short:w.three)))}%`).join('，'):'';
+ const forecast=live?[1,3].filter(h=>(w.time??q.time)+h*HOUR<=w.reset).map(h=>`未来 ${h} 小时约用 ${decimal(Math.min(left,h*(h===1?w.short:w.three)))}%`).join('，'):'';
  return tools+`<section class="card quotaPanel">
- <div class="head"><div class="row wrap">${switcher}<span class="pill ${danger?'risk':''}">${state}</span></div><small>${icon('clock',14)} ${until}</small></div>
+ <div class="head"><div class="row wrap">${switcher}<span class="pill ${danger?'risk':''}">${state}</span></div><small>${icon('clock',14)} ${until} · 采样 ${time(w.time??q.time,true)}</small></div>
  <div class="quotaMain">${ring([valid?left:0,0,0,0,0,valid?w.used:0],valid?+left.toFixed(1)+'%':'—','额度剩余')}
  <div class="qmetrics">${info.map(([n,s,caption])=>`<div><small>${n}</small><strong>${s}</strong><small>${caption}</small></div>`).join('')}</div></div>
  <div class="head"><h2>消耗速度</h2><small>每小时消耗的百分点</small></div>

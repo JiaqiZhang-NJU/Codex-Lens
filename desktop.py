@@ -51,9 +51,8 @@ def tooltip(quotas, now):
             if not w.get("invalid") and now < w["reset"]
             else "等待更新"
         )
-        labels.append(f"{name}剩余 {left}")
-    if now - q["time"] > 21600000:
-        labels.append("旧快照")
+        old = "（旧快照）" if now - w.get("time", q["time"]) > 21600000 else ""
+        labels.append(f"{name}剩余 {left}{old}")
     return ("Codex Lens · " + " · ".join(labels))[:125]
 
 

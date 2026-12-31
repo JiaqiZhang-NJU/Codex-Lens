@@ -12,7 +12,7 @@ from storage import SCHEMA
 import metrics
 import preferences
 
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 SITE = "https://jqzhang.top/codex-lens/"
 ID = r"\d{8}-\d{6}-\d{6}"
 FILES = ("usage.db", "settings.json", "view.json")

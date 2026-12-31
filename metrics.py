@@ -115,18 +115,31 @@ def forecast(samples, sessions):
     now, plan, windows, account = samples[-1]
     report = {"time": now, "plan": plan, "account": account, "windows": []}
     groups = pace.cycles([r for r in samples if r[3] == account])
-    for minutes, reset, used in windows:
+    current = {}
+    for ts, tier, entries, owner in reversed(samples):
+        if owner != account:
+            continue
+        if tier != plan:
+            break
+        for minutes, reset, used in entries:
+            if minutes not in current and (ts == now or reset > now):
+                current[minutes] = (ts, reset, used)
+        if len(current) >= len(groups) and groups.keys() <= current.keys():
+            break
+    for minutes, (observed_at, reset, used) in current.items():
         items = groups.get(minutes)
-        if not items or items[-1][1][-1][0] != now or items[-1][0] != reset:
+        if not items or items[-1][1][-1][0] != observed_at or items[-1][0] != reset:
             if 0 < minutes <= 525600 and 0 < reset < 8640000000000000:
-                win = pace.analyze([[now, used]], minutes, reset)
+                win = pace.analyze([[observed_at, used]], minutes, reset)
+                win["time"] = observed_at
                 win["invalid"] = True
                 report["windows"].append(win)
             continue
         series = items[-1][1]
         win = pace.analyze(series, minutes, reset, items[:-1])
+        win["time"] = observed_at
         if win["slope"]:
-            seen = observed(sessions, series[0][0], now, account)
+            seen = observed(sessions, series[0][0], observed_at, account)
             if seen:
                 win["tokens"] = round(seen * (100 - used) / win["delta"])
         report["windows"].append(win)

@@ -17,7 +17,7 @@ import sqlite3
 import sys
 import tempfile
 import shutil
-from contextlib import closing
+from snapshots import Snapshots, Expired
 import threading
 import time
 import webbrowser
@@ -26,7 +26,6 @@ from urllib.parse import urlparse
 import storage
 from watch import Watch
 import preferences
-from reports import Report
 from transfer import Pages
 import metrics
 from alerts import Alerts
@@ -74,6 +73,7 @@ class Monitor:
             self.recovered = "设置无法读取，暂用默认值。"
         self.prefs = folder / "view.json"
         self.pages = Pages()
+        self.snapshots = Snapshots()
         self.titles = {}
         self.paths = {}
         try:
@@ -92,6 +92,7 @@ class Monitor:
         self.progress = None
         self.revision = 0
         self.data = None
+        self.offline = 0
         self.error = ""
         self.last = 0
         self.touch = time.monotonic()
@@ -103,7 +104,19 @@ class Monitor:
                 progress=self.progress,
                 last=self.last,
                 error=self.error,
-                warning=self.recovered or self.desktop.warning,
+                warning=" ".join(
+                    x
+                    for x in (
+                        self.recovered,
+                        self.desktop.warning,
+                        (
+                            f"{self.offline} 个日志目录离线，显示上次读取的统计。请重新连接后同步。"
+                            if self.offline
+                            else ""
+                        ),
+                    )
+                    if x
+                ),
                 notice=self.alerts.last,
                 startup=self.startup,
                 tray=self.desktop.icon is not None,
@@ -146,6 +159,9 @@ class Monitor:
                         task, body, work = self.commands.get_nowait()
                     except Empty:
                         pass
+                    self.snapshots.sweep(
+                        clear=task in ("restore", "clear") or self.force
+                    )
                     if task == "backup":
                         response = {
                             "id": maintenance.backup(idx, self.settings, self.view)
@@ -176,6 +192,7 @@ class Monitor:
                     ):
                         changed = idx.scan(self.on_progress, self.stop.is_set)
                         watch.scanned(idx)
+                        self.offline = len(idx.offline)
                     if self.stop.is_set():
                         break
                     if task == "clear":
@@ -191,7 +208,13 @@ class Monitor:
                                 windows=[
                                     {
                                         k: w[k]
-                                        for k in ("minutes", "reset", "used", "invalid")
+                                        for k in (
+                                            "minutes",
+                                            "reset",
+                                            "used",
+                                            "invalid",
+                                            "time",
+                                        )
                                         if k in w
                                     }
                                     for w in q["windows"]
@@ -264,6 +287,7 @@ class Monitor:
                 manual = not self.commands.empty() or self.wake.wait(INTERVAL)
                 self.wake.clear()
         finally:
+            self.snapshots.sweep(clear=True)
             watch.close()
             if idx:
                 idx.close()
@@ -347,6 +371,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             "query",
             "detail",
             "options",
+            "forget",
             "csv",
             "view",
             "backup",
@@ -369,9 +394,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             save_json(m.prefs, values)
                             m.view = values
                     return self.reply(200, b"{}")
-                with closing(
-                    Report(m.folder, m.settings, m.titles, body, m.paths)
-                ) as q:
+                if path == "forget":
+                    m.snapshots.release(body.get("snapshot"))
+                    return self.reply(200, b"{}")
+                with m.snapshots.reader(m, path, body) as q:
                     if path == "csv":
                         with tempfile.SpooledTemporaryFile(
                             max_size=1024 * 1024,
@@ -415,6 +441,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return self.reply(
                         200, gzip.compress(encode(result), compresslevel=2), packed=True
                     )
+            except Expired:
+                return self.reply(409)
             except (KeyError, ValueError, TypeError, OverflowError, RecursionError):
                 return self.reply(400)
             except (OSError, sqlite3.DatabaseError):
