@@ -26,7 +26,9 @@ def messages(q, w, cfg, now):
         if left <= t
     ]
     if cfg["early"] and left and w["end"] and now < w["end"] < w["reset"]:
-        notices.append(("early", "预计重置前耗尽"))
+        risk = w.get("validation", {}).get("probability")
+        detail = f"（同档历史风险 {risk:g}%）" if risk is not None else ""
+        notices.append(("early", "预计重置前耗尽" + detail))
     burst = cfg["burst"]
     if burst and w.get("lastHour", 0) >= burst:
         notices.append((f"fast-{burst:g}", "近一小时消耗已达 " + f"{burst:g} 个百分点"))

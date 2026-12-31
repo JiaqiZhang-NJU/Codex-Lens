@@ -588,7 +588,11 @@ class Index:
         cache = self.setting("quotas")
         if cache is not None:
             cached = json.loads(cache)
-            if all("time" in w for q in cached for w in q["windows"]):
+            if all(
+                "time" in w and ("validation" in w or w.get("invalid"))
+                for q in cached
+                for w in q["windows"]
+            ):
                 return cached
         # Limit the working set to one account and the history relevant to its forecast.
         reports = []

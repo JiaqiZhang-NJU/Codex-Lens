@@ -123,11 +123,12 @@ export function bars(bins,unit,metric,disabled){
  }).join('');
  return `<div class="plot"><div class="axis">${ticks.map(t=>'<span>'+t+'</span>').join('')}</div><div class="scrollplot" id="plotScroll"><div class="columns" style="min-width:${bins.length*14}px;--n:${bins.length}">${ticks.map(()=>'<i></i>').join('')}<div class="bars">${labels}</div></div></div></div>`
 }
-export function linePlot(data,start,end,reset,used,when){
+export function linePlot(data,start,end,reset,used,when,curve){
  const w=800,h=154;
  const x=t=>Math.min(w,Math.max(0,(t-start)/(end-start)*w)),y=u=>(100-u)*h/100;
  const path=data.map(([t,u],i)=>(i?'L':'M')+x(t)+' '+y(u)).join(' '),last=data.at(-1)[0];
- const pred=when&&when>last&&used<100?`<path d="M${x(last)} ${y(used)}L${x(Math.min(reset,when))} ${y(used+(100-used)*Math.min(1,(reset-last)/(when-last)))}" stroke="var(--orange)" stroke-dasharray="6 5" stroke-width="2" fill="none" vector-effect="non-scaling-stroke"/>`:'';
+ const future=curve?.length?curve:[[last,used],[Math.min(reset,when),used+(100-used)*Math.min(1,(reset-last)/(when-last||1))]];
+ const pred=when&&when>last&&used<100?`<path d="${future.map(([t,u],i)=>(i?"L":"M")+x(t)+" "+y(u)).join(" ")}" stroke="var(--orange)" stroke-dasharray="6 5" stroke-width="2" fill="none" vector-effect="non-scaling-stroke"/>`:'';
  return `<div class="curve"><div class="axis">${[100,75,50,25,0].map(n=>'<span>'+n+'%</span>').join('')}</div>
  <div class="curvebody"><svg viewBox="0 0 800 154" preserveAspectRatio="none">
  <defs><linearGradient id="fade${reset}" x1="0" y1="0" x2="0" y2="1"><stop stop-color="var(--blue)" stop-opacity=".22"/><stop offset="1" stop-color="var(--blue)" stop-opacity=".03"/></linearGradient></defs>

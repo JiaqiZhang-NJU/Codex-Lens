@@ -3,6 +3,7 @@ import {day,span,add,DAY,rows,safeCell} from './calc.js';
 import {$,icon,act,num,time,label,metrics,esc} from './widgets.js';
 import {names,initial,blankFilters,build,header,view,picker,filterDialog,priceDialog,detail,one,modal,tooltip,sessionName,reportHeads,reportRows} from './views.js';
 
+import {movePlan} from './personal.js';
 import {preferenceForm,readPrefs} from './quota.js';
 const v=initial(),dlg=$('#dialog'),tip=$('#tip');
 let revision=0,busy=false,stopped=false,lastDay='',pending=false,toastTimer,scanTimer,scanAt=0,off=false;
@@ -428,6 +429,7 @@ document.addEventListener('change',e=>{
 });
 document.addEventListener('input',e=>{
  const el=e.target;
+ if(el.closest('.simulator')){movePlan(v,el);return}
  if(el.id==='search'){
   v.search=el.value;v.page=1;
   render();return

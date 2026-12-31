@@ -56,3 +56,12 @@ assert.equal(budget(q,week,config,now).over.toFixed(2),'-0.68');
 assert.equal(budget(q,week,config,now+7*HOUR).spent,null);
 assert.equal(budget(q,week,config,week.reset).valid,false);
 console.log('Dynamic budget, overrides, staleness and reset verified.');
+
+import {simulate} from '../web/personal.js';
+const planned=simulate(37,5.75,8,5);
+assert.equal(planned.balance,0);
+assert.equal(planned.gap,14);
+assert.equal(planned.ceiling.toFixed(2),'5.57');
+assert.equal(simulate(37,5.75,0,5).balance,37);
+assert.equal(simulate(37,5.75,3,5).gap,0);
+console.log('Quota scenarios, reserve targets and hourly/day budget simulation verified.');

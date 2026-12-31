@@ -1,10 +1,10 @@
 # Codex Lens
 
-Windows 上的本地 Codex 用量面板 · v1.4.0
+Windows 上的本地 Codex 用量面板 · v1.5.0
 
 按项目、模型或会话追踪 Token 消耗，从趋势图查看单次调用，还可以导出 CSV。程序只读取本机可用的 Codex 记录，不需要 API Key。
 
-[下载 Windows x64 稳定版](https://jqzhang.top/codex-lens/downloads/latest/CodexLens.exe) · [网站与预算试算](https://jqzhang.top/codex-lens/) · [校验文件](https://jqzhang.top/codex-lens/downloads/v1.4/SHA256SUMS.txt) · [反馈问题](https://github.com/JiaqiZhang-NJU/Codex-Lens/issues)
+[下载 Windows x64 稳定版](https://jqzhang.top/codex-lens/downloads/latest/CodexLens.exe) · [网站与预算试算](https://jqzhang.top/codex-lens/) · [校验文件](https://jqzhang.top/codex-lens/downloads/v1.5/SHA256SUMS.txt) · [反馈问题](https://github.com/JiaqiZhang-NJU/Codex-Lens/issues)
 
 双击 **CodexLens.exe**，面板会在默认浏览器中打开。首次运行会建立本地索引，无需安装 Python、Node.js 或浏览器插件。若要从源码运行，请看文末的构建步骤。
 
@@ -18,6 +18,14 @@ Windows 上的本地 Codex 用量面板 · v1.4.0
 这是独立开发的工具，与 OpenAI 官方用量页面分开运行。提交问题时，请勿上传原始会话日志、索引数据库或含个人信息的截图。
 
 [更新记录](CHANGELOG.md) · [开发路线](ROADMAP.md) · [GitHub 发布页](https://github.com/JiaqiZhang-NJU/Codex-Lens/releases)
+
+## v1.5 的变化
+
+在 **额度管理** 查看个人活跃时段、三档使用情景与历史回测。拖动滑块，试算每小时或每天的消耗和希望保留的余额。模拟器不会修改提醒或实际限额。
+
+![个人使用节奏与回测，模拟数据](docs/15.png)
+
+[预测原理与两组独立生成的回测数据](docs/prediction.md) · 预测会受漏采、临时任务和多设备使用影响，界面会显示有实测值的样本数。
 
 ## v1.4 的变化
 
@@ -126,6 +134,8 @@ node --experimental-default-type=module tests/calc.mjs
 ./.venv/Scripts/python.exe tests/ui.py dist/CodexLens.exe
 ./.venv/Scripts/python.exe tests/live_pages.py dist/CodexLens.exe
 ./.venv/Scripts/python.exe tests/ledger_ui.py dist/CodexLens.exe
+./.venv/Scripts/python.exe tests/forecast_ui.py dist/CodexLens.exe
+./.venv/Scripts/python.exe tests/backtest.py --independent
 ```
 
 界面测试默认使用临时生成的数据。运行 `tests/ui.py dist/CodexLens.exe --live` 会读取本机真实日志，使用临时索引与测试设置。该模式面向本机已有历史、当日有用量和额度记录的情况。

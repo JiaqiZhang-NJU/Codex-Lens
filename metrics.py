@@ -5,6 +5,8 @@ import math
 import policy
 import re
 import pace
+import forecasting
+import validation
 
 # Input excluding reads/writes, cache read, output. Source links in README.
 RATES = {
@@ -138,7 +140,8 @@ def forecast(samples, sessions):
                 report["windows"].append(win)
             continue
         series = items[-1][1]
-        win = pace.analyze(series, minutes, reset, items[:-1])
+        win = forecasting.analyze(series, minutes, reset, items[:-1])
+        validation.diagnostics(win, series, items[:-1])
         win["time"] = observed_at
         if win["slope"]:
             seen = observed(sessions, series[0][0], observed_at, account)

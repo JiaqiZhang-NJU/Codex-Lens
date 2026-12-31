@@ -11,7 +11,8 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from pace import HOUR, analyze, cycles
+from pace import HOUR, cycles, analyze as baseline
+from forecasting import analyze, Profile
 
 
 def synthetic():
@@ -49,6 +50,84 @@ def synthetic():
     return sorted(samples)
 
 
+def independent():
+    """Second workload: shifted starts, weekends, random breaks and a midday dip."""
+    rng = Random(88121)
+    base = round(datetime(2026, 3, 5, 0).timestamp() * 1000)
+    rows = []
+    for length, count in [(300, 47), (10080, 7)]:
+        for n in range(count):
+            start = (
+                base
+                + (n * 24 + rng.randrange(6, 18) if length == 300 else n * 168) * HOUR
+            )
+            reset = start + length * 60000
+            rate = rng.uniform(11, 31) if length == 300 else rng.uniform(1.45, 2.8)
+            u = 0
+            paused = False
+            for k in range(length // 10 + 1):
+                t = start + k * HOUR // 6
+                if k:
+                    d = datetime.fromtimestamp((t - 1) / 1000)
+                    if rng.random() < (0.45 if paused else 0.07):
+                        paused = not paused
+                    if length == 300:
+                        pace = rate * (0.75 if k < 5 else 1.3 if k < 15 else 0.93)
+                    else:
+                        pace = rate * (
+                            1 if (8 <= d.hour < 12 or 14 <= d.hour < 19) else 0.12
+                        )
+                    u += (
+                        pace
+                        * rng.uniform(0.55, 1.45)
+                        * (0.55 if d.weekday() >= 5 else 1)
+                        * (0.1 if paused else 1)
+                        / 6
+                    )
+                if k and t != reset and u < 100 and rng.random() < 0.09:
+                    continue
+                rows.append(
+                    (t, "demo", [[length, reset, round(min(100, u), 2)]], "trial")
+                )
+                if u >= 100:
+                    break
+    return sorted(rows)
+
+
+def warnings(samples):
+    # Distinct cycles, with decisions made after one or two hours.
+    import itertools
+    from validation import outcome
+
+    for h in (1, 2):
+        stats = [[0] * 4 for _ in range(2)]
+        for owner, group in itertools.groupby(
+            sorted(samples, key=lambda r: (r[3], r[0])), key=lambda r: r[3]
+        ):
+            for plan, block in itertools.groupby(group, key=lambda r: r[1]):
+                chunks = cycles(list(block)).get(300, [])
+                for k, (reset, s) in enumerate(chunks):
+                    target = reset - (5 - h) * HOUR
+                    i = bisect_left(s, [target])
+                    actual = outcome(s, reset)
+                    if (
+                        actual is None
+                        or i >= len(s)
+                        or s[i][0] - target > HOUR / 6
+                        or s[i][1] >= 100
+                    ):
+                        continue
+                    for j, model in enumerate((baseline, analyze)):
+                        w = model(s[: i + 1], 300, reset, chunks[:k])
+                        if not w["slope"]:
+                            continue
+                        early = w["end"] < reset
+                        stats[j][(0 if early else 1) + (0 if actual else 2)] += 1
+        print(
+            f"300m at {h}h   hits, misses, false alarms, correct negatives  {stats[0]} -> {stats[1]}"
+        )
+
+
 def evaluate(samples):
     accounts = defaultdict(list)
     for row in sorted(samples, key=lambda r: r[0]):
@@ -61,6 +140,14 @@ def evaluate(samples):
         for plan, block in itertools.groupby(rows, key=lambda r: r[1]):
             for length, chunks in cycles(list(block)).items():
                 for k, (reset, series) in enumerate(chunks):
+                    profile = Profile(
+                        length,
+                        [
+                            (r, s)
+                            for r, s in chunks[:k]
+                            if r <= series[0][0] and s[-1][0] <= r and len(s) > 1
+                        ],
+                    )
                     hit = next((t for t, u in series if u >= 100), None)
                     last = 0
                     for i, (now, u) in enumerate(series):
@@ -71,7 +158,8 @@ def evaluate(samples):
                             or (hit and now >= hit)
                         ):
                             continue
-                        w = analyze(series[: i + 1], length, reset, chunks[:k])
+                        w = analyze(series[: i + 1], length, reset, chunks[:k], profile)
+                        old = baseline(series[: i + 1], length, reset, chunks[:k])
                         if not w["slope"]:
                             continue
                         last = now
@@ -86,7 +174,7 @@ def evaluate(samples):
                             errors = [
                                 abs(min(100, u + pace * (actual - now) / HOUR) - level)
                                 for pace in (
-                                    w["average"],
+                                    old["short" if h == 1 else "three"],
                                     w["short" if h == 1 else "three"],
                                 )
                             ]
@@ -95,7 +183,7 @@ def evaluate(samples):
                             errors = [
                                 abs(min(reset, now + (100 - u) / pace * HOUR) - hit)
                                 / HOUR
-                                for pace in (w["average"], w["slope"])
+                                for pace in (old["slope"], w["slope"])
                             ]
                             scores[f"{length}m depletion"].append(errors)
     return scores
@@ -119,6 +207,9 @@ if __name__ == "__main__":
     parser.add_argument(
         "--cache", type=Path, help="Dedicated temporary benchmark index"
     )
+    parser.add_argument(
+        "--independent", action="store_true", help="Use the separate irregular workload"
+    )
     args = parser.parse_args()
     if args.home:
         import logs
@@ -131,5 +222,7 @@ if __name__ == "__main__":
             finally:
                 idx.close()
     else:
-        samples = synthetic()
+        samples = independent() if args.independent else synthetic()
+    print("MAE and median absolute errors, v1.4 -> v1.5")
     report(evaluate(samples))
+    warnings(samples)
