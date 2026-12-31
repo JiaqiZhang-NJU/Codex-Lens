@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.png binary
+*.ico binary
+web/NOTICE.txt -text

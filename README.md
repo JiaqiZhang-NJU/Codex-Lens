@@ -1,0 +1,86 @@
+# Codex Lens
+
+Windows 上的本地 Codex 用量面板 · v1.0
+
+按项目、模型或会话追踪 Token 消耗，从趋势图查看单次调用，还可以导出 CSV。程序只读取本机可用的 Codex 记录，不需要 API Key。
+
+[下载 Windows x64 版](https://jqzhang.top/codex-lens/) · [校验文件](https://jqzhang.top/codex-lens/downloads/v1.0/SHA256SUMS.txt) · [反馈问题](https://github.com/JiaqiZhang-NJU/Codex-Lens/issues)
+
+双击 **CodexLens.exe**，面板会在默认浏览器中打开。首次运行会建立本地索引，无需安装 Python、Node.js 或浏览器插件。若要从源码运行，请看文末的构建步骤。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/preview-dark.png">
+  <img src="docs/preview.png" alt="Codex Lens 用量概览，展示每日 Token 趋势、模型分布与项目排名">
+</picture>
+
+*预览使用模拟数据。额度预测和 API 等值费用仅供参考。*
+
+这是独立开发的工具，与 OpenAI 官方用量页面分开运行。提交问题时，请勿上传原始会话日志、索引数据库或含个人信息的截图。
+
+## 从用量峰值追到具体调用
+
+1. 在 **用量概览** 查看今天、本周、本月的 Token 和上期同期变化。三张卡片跟随项目、模型等维度筛选，点击卡片会将下方图表切换到对应时段。
+2. 点击日期，切换近 7 天、14 天、30 天、90 天、全部历史或自定义区间。默认近 14 天，计入今天。按本机时区划分，周一为每周起点。图表支持时、天、月，超过 32 天时若要看小时数据请先缩短区间。
+3. 点击图例可以隐藏某个类别。例如缓存命中量很大时，隐藏它就能看清未命中输入和输出。趋势指标还可切换为调用次数、输出构成、缓存命中率和 API 等值。
+4. 点击柱形，或在 **用量报表** 点击时段。再点明细里的时间，查看单次调用的模型、推理强度、服务档位、缓存读写、推理 Token、会话 ID 和轮次 ID。
+5. 在 **项目分析** 或 **模型分析** 点击一行，可按该项目、模型、推理强度、服务档位或提供方查看会话。项目按会话工作目录归类。**会话明细** 可合并父子会话，或单列主会话、子智能体与自动审批。视图中的筛选条件会跨分析页保留。
+6. 右上角 **导出明细** 生成当前范围内逐条调用的 UTF-8 CSV。**用量报表 → 导出汇总** 生成分时段 CSV，供 Excel 或其他分析软件使用。金额为空代表未定价。
+
+## 数字怎么读
+
+- 总 Token = 输入 + 输出。输入包含缓存命中和缓存写入，未命中输入 = 输入 − 缓存命中。推理 Token 已包含在输出内。每次模型调用都可能重复处理历史上下文，大量输入可来自缓存。
+- 命中率 = 缓存命中输入总数 ÷ 输入总数。各时段按输入量加权。K、M、B 分别代表千、百万和十亿，表格与导出保留原数。
+- 一次用户提问可能触发多次调用。调用次数依据去重后的 token_count 事件统计。优先取 last_token_usage，仅在缺失时使用可计算的累计差值。相同累计快照只计算一次，累计值重置后继续统计。可匹配到祖先的继承记录会排除。缺失父日志、格式变化、服务端未返回用量都可能导致差异。
+- 环比以当前自然周期的起点到此刻，对比上个自然周期到相应时刻。上月较短时取对应月末。上期没有数据时不展示增长率。
+- **额度预测** 使用最近本机记录的 Codex 账号快照，独立于日期、项目和模型筛选。窗口随账号返回的实际信息显示。窗口到期后不沿用旧百分比。每个窗口以同一重置周期内的有效样本变化估计均速，至少有 3 个样本、2 个百分点的用量变化，长窗口跨度至少 30 分钟，短窗口至少 10 分钟。超过 6 小时未更新会暂停外推。
+- 理论剩余 Token 按同时段同一账号的本机 GPT 主会话及子智能体 Token 与额度变化的比例推算。缓存比例、用量档位、其他设备和不同模型都会改变结果。自动审批及其他提供方不参与此项估算。余额和重置时间以 [官方用量页](https://chatgpt.com/codex/settings/usage) 为准。
+
+## API 等值与订阅价值
+
+在 **费用分析 → 设置单价与月费** 中填写实际订阅月费（美元），面板会将当前选择的项目、模型等维度在本自然月的 API 等值与月费比较。默认留空，避免替你假设订阅价格。若只比较 OpenAI 订阅，建议在筛选中选择提供方 openai。
+
+- 单价单位为每百万 Token 美元。普通输入、缓存读取、缓存写入和输出各计一次。普通输入会扣除缓存读取和写入。默认按标准档模拟，缓存写入按 30 分钟计价。可切换 12 小时，或为标有 priority、fast 的 GPT 调用启用 2 倍快速档模拟。
+- GPT 的内置参考价按单次输入判断长上下文，超过 272,000 时整次输入和缓存按 2 倍、输出按 1.5 倍。DeepSeek 内置的是低谷单价，周一至周五 UTC 01–04 和 06–10 按 2 倍近似，未单独处理中国法定节假日。
+- 按同一套参考单价回算历史，无自动联网调价。未知模型及 codex-auto-review 等路由别名默认保留用量、排除金额，补全单价后可参与模拟。数字带 * 表示只覆盖部分调用。工具、图像等独立收费未额外计入。结果仅供对比，不能用于核对实际账单或反推固定订阅配额。
+- 单价快照取自 2026-12-31 查阅的 [OpenAI 定价](https://developers.openai.com/api/docs/pricing/)、[OpenAI 模型页](https://developers.openai.com/api/docs/models)、[DeepSeek 定价](https://api-docs.deepseek.com/quick_start/pricing/)。历史型号包括 [6.2 Astra](https://developers.openai.com/api/docs/models/gpt-6.2-astra)、[6.1 Sol](https://developers.openai.com/api/docs/models/gpt-6.1-sol)、[6 Astra](https://developers.openai.com/api/docs/models/gpt-6-astra)、[6 Sol](https://developers.openai.com/api/docs/models/gpt-6-sol)、[5.6 Sol](https://developers.openai.com/api/docs/models/gpt-5.6-sol)、[5.6 Terra](https://developers.openai.com/api/docs/models/gpt-5.6-terra)、[5.6 Luna](https://developers.openai.com/api/docs/models/gpt-5.6-luna)。
+
+## 本机数据与退出
+
+- 默认只读 `%USERPROFILE%/.codex`，如果已设置 `CODEX_HOME` 则使用该路径。支持 `sessions/`、`archived_sessions/` 内的 `.jsonl` 和 `.jsonl.zst`，从 `session_index.jsonl` 读取可用的会话名称。不读取 API Key 或登录凭据。
+- 索引和设置在 `%LOCALAPPDATA%/CodexLens/`。索引 `usage.db` 保存目录、ID、模型、时间和计数等本地元数据，不保存对话正文。会话标题在内存中使用。数据未加密，勿公开分享此目录或完整日志。**数据与设置** 提供截图隐私模式，会隐藏名称并在导出时省略项目路径，仍保留 ID。
+- 每约 4 秒扫描变动，页面轮询后刷新。弹窗打开时暂停替换当前页面，避免打断操作。默认仅监听本机 `127.0.0.1` 随机端口，使用每次启动生成的随机地址。网页资源随程序内置。不要把浏览器地址当成固定书签，下一次直接双击程序。
+- 关闭所有面板后，约 4 分钟无页面心跳即停止。也可在 **数据与设置 → 停止** 立即关闭本地服务。浏览器长时间冻结后台标签时服务也可能停止，重新打开程序即可。
+- 若日志被移动、压缩或修复，可点 **重建索引**。只需备份 `settings.json` 即可保留自定义价格与偏好，历史数据仍以原始日志为准。移除程序时，可先停止服务，再按需处理程序和本地数据目录。保留原始 Codex 日志。
+- 只统计本机可读取的记录，未同步的云端或其他设备记录不在其中。若已有其他设备的本地 Codex 目录副本，可把该目录拖到 EXE 上附加统计。应选择包含 `sessions` 的上级目录，避免使用不可信日志。多个数据源使用独立索引，相同会话 ID 优先选用记录较多的副本，不拼接分歧历史。
+
+## 可选启动方式
+
+在程序所在目录打开 Git Bash。正常使用只需双击 EXE。
+
+```bash
+# 仅查看指定的 Codex 根目录，另存本次索引
+./CodexLens.exe --home "D:/backup/.codex" --data "D:/backup/lens-data"
+
+# 同时统计默认目录与另一台设备的本地副本
+./CodexLens.exe "D:/backup/.codex"
+
+# 保持服务常驻，直到从设置中主动停止
+./CodexLens.exe --idle 0
+```
+
+## 从源码运行与复测
+
+Windows x64，Python 3.13。程序运行只需要 zstandard，PyInstaller 用于打包。验证脚本另需 Node.js 22 和 Python Playwright，默认使用已安装的 Edge，也可用 `LENS_BROWSER` 指定本机 Chromium 可执行文件。
+
+```bash
+python -m venv .venv
+./.venv/Scripts/python.exe -m pip install -r requirements.txt
+./.venv/Scripts/python.exe app.py
+./.venv/Scripts/python.exe -m unittest discover -s tests -v
+node --experimental-default-type=module tests/calc.mjs
+./.venv/Scripts/python.exe build.py
+./.venv/Scripts/python.exe -m pip install playwright
+./.venv/Scripts/python.exe tests/ui.py dist/CodexLens.exe
+```
+
+界面测试默认使用临时生成的数据。运行 `tests/ui.py dist/CodexLens.exe --live` 会读取本机真实日志，使用临时索引与测试设置。该模式面向本机已有历史、当日有用量和额度记录的情况。

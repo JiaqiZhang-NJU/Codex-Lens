@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Codex Lens · 用量概览</title>
+<link rel="icon" href="logo.svg">
+<link rel="stylesheet" href="main.css">
+<script type="module" src="main.js"></script>
+</head>
+<body>
+<aside id="side">
+<a class="brand" href="#overview"><img src="logo.svg" alt="">Codex Lens</a>
+<nav id="nav" aria-label="主导航"></nav>
+<div id="sidefoot"></div>
+</aside>
+<button id="scrim" aria-label="关闭导航" data-act="menu"></button>
+<main>
+<header>
+<div class="row"><button data-act="menu" id="menu" class="icon" aria-label="展开导航"></button><h1 id="title">用量概览</h1><span id="live"></span></div>
+<div class="row" id="actions"></div>
+</header>
+<div id="alert" role="status"></div>
+<div id="page"><section class="loading"><img src="logo.svg" alt=""><h2>正在读取本地日志</h2><div id="progress">准备索引…</div></section></div>
+</main>
+<dialog id="dialog" aria-labelledby="dlgtitle"></dialog>
+<div id="tip" role="tooltip"></div><div id="toast" role="status"></div>
+<noscript>需要启用 JavaScript 才能显示本地统计。</noscript>
+</body></html>

@@ -1,0 +1,39 @@
+# Python and local build tools
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.build/
+build/
+dist/
+*.spec
+*.exe
+*.zip
+.pytest_cache/
+.ruff_cache/
+.coverage
+
+# Machine-local settings, account data, session logs and exports
+.codex/
+.env
+.env.*
+*.key
+*.pem
+*.log
+*.jsonl
+*.jsonl.zst
+*.csv
+*.sqlite*
+*.db
+*.db-*
+settings.json
+instance.json
+instance.lock
+auth.json
+
+# Editor state
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
