@@ -2,9 +2,10 @@ import {day,span,add,within,DAY,rows,exportCSV,safeCell} from './calc.js';
 import {$,icon,act,num,time,label,metrics} from './widgets.js';
 import {names,initial,blankFilters,build,header,view,picker,filterDialog,priceDialog,detail,one,modal,tooltip,sessionName,listing,reportHeads,reportRows,exportItems} from './views.js';
 
+import {preferenceForm,readPrefs} from './quota.js';
 const v=initial(),dlg=$('#dialog'),tip=$('#tip');
 let revision=0,busy=false,stopped=false,lastDay='',pending=false,toastTimer,scanTimer,scanAt=0,off=false;
-let lastFocus,lastPlot;
+let lastFocus,lastPlot,noticeAt;
 function fitTicks(){
  const columns=$('#plotScroll .columns');
  if(!columns)return;
@@ -93,6 +94,9 @@ function render(){
  if(y!==scrollY)window.scrollTo(0,y)
 }
 function status(p){
+ if(p.notice&&p.notice.at!==noticeAt&&Date.now()-p.notice.at<20000){
+  noticeAt=p.notice.at;toast(p.notice.message,8500)
+ }
  $('#live').innerHTML=p.error?'<i></i>等待重试':p.progress?'<i></i>建立索引中':`<i></i>实时更新 <span>· ${time(p.last,true).slice(11)}</span>`;
  $('#live').title=`每 ${p.interval} 秒检查日志`;
  const issueCount=Object.keys(v.data?.stats.errors||{}).length;
@@ -248,6 +252,11 @@ async function handle(btn){
  case 'export':return download(exportItems(v));
  case 'exportReport':return download(reportRows(v),true);
  case 'exportDetail':return download([...v.detail.items].reverse());
+ case 'window':v.window=x;break;
+ case 'budget':return open(modal('预算与提醒',preferenceForm(v),act('close','取消')+act('saveBudget','保存设置','btn primary')));
+ case 'saveBudget':{
+  const prefs=readPrefs(v,dlg);if(prefs)return save(prefs);return
+ }
  case 'pricing':return open(priceDialog(v));
  case 'defaults':for(const input of dlg.querySelectorAll('.prices input')){input.value='';input.setCustomValidity('')}return;
  case 'savePrice':return validatePrices();

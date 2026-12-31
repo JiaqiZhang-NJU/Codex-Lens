@@ -58,12 +58,24 @@ def tokens(i, c, o, q):
 
 
 def item(t, last, cum, pct=28):
+    # Simulated independent 5-hour and weekly reset windows.
+    age = (NOW - t).total_seconds()
+    week = int((age + 3 * 86400 - 0.01) // (7 * 86400))
+    hours = int((age + 2 * 3600 - 0.01) // 18000)
+    used = round((7 * 86400 - age - 3 * 86400 + week * 7 * 86400) / (7 * 86400) * 84, 1)
+    if not week and pct != 28:
+        used = max(0, pct)
     lim = dict(
         limit_id="codex",
         primary=dict(
             window_minutes=10080,
-            used_percent=pct,
-            resets_at=int(NOW.timestamp()) + 86400 * 3,
+            used_percent=used,
+            resets_at=int(NOW.timestamp()) + 86400 * (3 - week * 7),
+        ),
+        secondary=dict(
+            window_minutes=300,
+            used_percent=round((3 * 3600 - age + hours * 18000) / 18000 * 70, 1),
+            resets_at=int(NOW.timestamp()) + (2 - hours * 5) * 3600,
         ),
         plan_type="pro",
     )
@@ -173,8 +185,14 @@ def fixture(root):
                     o = int(i * rng.uniform(0.04, 0.24))
                     q = int(o * rng.uniform(0.2, 0.8))
                     s = [x + y for x, y in zip(s, [i, c, o, q])]
+                    hours = (t - (NOW - timedelta(days=4))).total_seconds() / 3600
+                    day, hour = divmod(hours, 24)
                     pc = round(
-                        32 * (t - (NOW - timedelta(days=4))).total_seconds() / 86400 / 4
+                        12 * day
+                        + 0.08 * hour
+                        + min(6, max(0, hour - 6)) * 0.9
+                        + min(4, max(0, hour - 17)) * 1.17,
+                        1,
                     )
                     f.write(item(t, tokens(i, c, o, q), tokens(*s), max(0, pc)))
         paths.append(path)
@@ -352,6 +370,8 @@ def test(browser, tmp, root):
         page.set_viewport_size({"width": 1440, "height": 1000})
         click("theme")
         page.wait_for_selector("html[data-theme=dark]")
+        page.mouse.move(0, 0)
+        page.wait_for_timeout(2750)
         save(page, "dark")
         click("theme")
         page.wait_for_selector("html[data-theme=light]")
@@ -438,7 +458,33 @@ def test(browser, tmp, root):
             page.locator("[data-sel=quotaAccount]").select_option(index=1)
             assert page.locator(".qmetrics").count() == 1
             page.locator("[data-sel=quotaAccount]").select_option(index=0)
+            page.mouse.move(0, 0)
+            page.wait_for_selector("#toast.visible", state="hidden")
             save(page, "quota")
+            click("theme")
+            page.wait_for_selector("html[data-theme=dark]")
+            page.mouse.move(0, 0)
+            page.wait_for_timeout(2750)
+            save(page, "quota-dark")
+            click("theme")
+            page.wait_for_selector("html[data-theme=light]")
+            click("window", '[data-value="300"]')
+            assert page.locator(".cycles tbody tr").count() > 0
+            click("window", '[data-value="10080"]')
+            click("budget")
+            page.locator("[data-limit$='/10080']").fill("6.17")
+            page.locator("#thresholds").fill("105")
+            click("saveBudget")
+            assert page.locator("dialog").is_visible()
+            page.locator("#thresholds").fill("35，12,5")
+            page.locator("#quiet0").fill("21:00")
+            click("saveBudget")
+            page.wait_for_selector("dialog", state="hidden")
+            assert "6.17%" in page.locator(".qmetrics").inner_text()
+            print(
+                "Quota windows, history, budget, thresholds and quiet period checked",
+                flush=True,
+            )
         assert page.locator(".qmetrics").count() >= 1
         page.locator("details summary").first.click()
         assert page.locator(".samples").first.is_visible()
@@ -446,6 +492,10 @@ def test(browser, tmp, root):
         check_layout(page, 390)
         page.set_viewport_size({"width": 1440, "height": 1000})
         route("costs")
+        assert page.locator(".insights .rankLine").count() > 0
+        page.locator(".insights .rankLine [data-act=detail]").first.click()
+        page.wait_for_selector("dialog table.details")
+        click("close")
         click("pricing")
         page.locator("#monthly").fill("28")
         page.locator('[data-model="gpt-6.3-astra"] input').first.fill("5.55")
@@ -505,6 +555,12 @@ def test(browser, tmp, root):
             settings["monthly"] == 28 and settings["rates"]["gpt-6.3-astra"][0] == 5.55
         )
         assert settings["speed"] is True
+        if not LIVE:
+            assert (
+                settings["thresholds"] == [35, 12, 5]
+                and settings["quiet"][0] == "21:00"
+            )
+            assert list(settings["budgets"].values()) == [6.17]
         p2, url2 = start(tmp, root)
         assert url2 == url
         p2.wait(timeout=15)

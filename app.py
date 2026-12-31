@@ -18,11 +18,14 @@ from urllib.parse import urlparse
 
 import logs
 import metrics
+from alerts import Alerts
+from desktop import Desktop
 
 WEB = Path(__file__).parent / "web"
 ASSETS = {
     "": ("index.html", "text/html"),
     "main.css": ("main.css", "text/css"),
+    "quota.js": ("quota.js", "text/javascript"),
     "main.js": ("main.js", "text/javascript"),
     "calc.js": ("calc.js", "text/javascript"),
     "logo.svg": ("logo.svg", "image/svg+xml"),
@@ -58,6 +61,9 @@ class Monitor:
         except (OSError, ValueError, OverflowError):
             self.settings = metrics.settings({})
             self.recovered = "设置无法读取，暂用默认值。"
+        self.alerts = Alerts(folder)
+        self.quotas = []
+        self.desktop = Desktop()
         self.stop = threading.Event()
         self.wake = threading.Event()
         self.force = False
@@ -76,7 +82,8 @@ class Monitor:
                 progress=self.progress,
                 last=self.last,
                 error=self.error,
-                warning=self.recovered,
+                warning=self.recovered or self.desktop.warning,
+                notice=self.alerts.last,
                 settings=self.settings,
                 interval=INTERVAL,
             )
@@ -87,6 +94,7 @@ class Monitor:
             save_json(self.cfg, values)
             self.settings = values
             self.recovered = ""
+        self.wake.set()
 
     def on_progress(self, n, total, count):
         if total > 2 or not self.revision:
@@ -116,17 +124,25 @@ class Monitor:
                             stats=stats,
                             quotas=quotas,
                             quota=quotas[0] if quotas else None,
-                            version="1.1.0",
+                            version="1.2.0",
                             rates=metrics.RATES,
                             roots=[str(p) for p in self.roots],
                             folder=str(self.folder),
                         )
                         data = gzip.compress(encode(payload), compresslevel=2)
                         with self.lock:
+                            self.quotas = quotas
                             self.data = data
                             self.revision += 1
                     self.error = ""
                     self.last = int(time.time() * 1000)
+                    try:
+                        cfg = self.settings
+                        notice = self.alerts.check(self.quotas, cfg, self.last)
+                        if notice and cfg["notify"]:
+                            self.desktop.notify(notice)
+                    except OSError:
+                        self.error = "提醒历史无法写入，已暂停通知。"
                 except sqlite3.DatabaseError as e:
                     if idx:
                         idx.close()
@@ -334,12 +350,14 @@ def launch():
                     webbrowser.open(url)
             while not m.stop.is_set():
                 srv.handle_request()
+                m.desktop.pump()
                 if opts.idle > 0 and time.monotonic() - m.touch > opts.idle:
                     break
         finally:
             m.stop.set()
             m.wake.set()
             worker.join(10)
+            m.desktop.close()
             ready.unlink(missing_ok=True)
 
 

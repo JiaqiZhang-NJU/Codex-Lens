@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 import math
+import re
+import pace
 
 # Input excluding reads/writes, cache read, output. Source links in README.
 RATES = {
@@ -44,7 +46,43 @@ def settings(d):
             raise ValueError()
         for v in row:
             value(v)
+    budgets = d.get("budgets", {})
+    if not isinstance(budgets, dict) or len(budgets) > 300:
+        raise ValueError()
+    for k, b in budgets.items():
+        if (
+            not re.fullmatch(r"(anonymous|[0-9a-f]{12})/[0-9]{1,6}", k)
+            or not 0 < value(b) <= 100
+        ):
+            raise ValueError()
+    thresholds = d.get("thresholds", [30, 20, 10, 5])
+    if (
+        not isinstance(thresholds, list)
+        or len(thresholds) > 12
+        or any(not 0 < value(x) <= 100 for x in thresholds)
+    ):
+        raise ValueError()
+    burst = value(d.get("burst", 10))
+    if burst > 100:
+        raise ValueError()
+    quiet = d.get("quiet", ["23:00", "08:00"])
+    if (
+        not isinstance(quiet, list)
+        or len(quiet) != 2
+        or any(
+            not isinstance(t, str) or not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", t)
+            for t in quiet
+        )
+    ):
+        raise ValueError()
     return {
+        "budgets": budgets,
+        "thresholds": sorted(set(thresholds), reverse=True),
+        "quiet": quiet,
+        "burst": burst,
+        "early": bool(d.get("early", True)),
+        "notify": bool(d.get("notify", False)),
+        "alerts": bool(d.get("alerts", True)),
         "rates": rates,
         "monthly": value(d.get("monthly", 0)),
         "theme": "dark" if d.get("theme") == "dark" else "light",
@@ -54,75 +92,44 @@ def settings(d):
     }
 
 
+def observed(sessions, first, now, account):
+    if callable(sessions):
+        return sessions(first, now, account)
+    return sum(
+        c[4] + c[7]
+        for s in sessions
+        if s["kind"] != "review"
+        for c in s["calls"]
+        if (c[11] if len(c) > 11 else s["provider"]) in ("openai", "")
+        and (c[12] if len(c) > 12 else s.get("_account", "")) == account
+        and (len(c) <= 13 or c[13] != "api")
+        if first < c[0] <= now and c[1].startswith("gpt-")
+    )
+
+
 def forecast(samples, sessions):
-    """Estimate from whole elapsed time since first compatible observation in a reset cycle.
-    No extrapolation across cycle boundaries, anonymous accounts, plan changes or top-ups.
-    """
     if not samples:
         return None
     samples = sorted(samples, key=lambda r: r[0])
     now, plan, windows, account = samples[-1]
     report = {"time": now, "plan": plan, "account": account, "windows": []}
+    groups = pace.cycles([r for r in samples if r[3] == account])
     for minutes, reset, used in windows:
-        start = reset - minutes * 60000
-        series = []
-        for ts, p, ws, who in samples:
-            if p != plan or who != account or ts < start - 120000 or ts > reset:
-                continue
-            for length, r, u in ws:
-                if minutes == length and abs(r - reset) <= 120000:
-                    if series and u < series[-1][1] - 1:
-                        # Ignore a brief lagging report from a concurrent request.
-                        if ts - series[-1][0] < 60000 and ts != now:
-                            continue
-                        series.clear()
-                    series.append([ts, u])
-                    break
-        if not series:
-            series = [[now, used]]
-        first, initial = series[0]
-        remain = max(0, 100 - used)
-        elapsed = (now - first) / 3600000
-        delta = used - initial
-        points = [series[0]]
-        for row in series[1:]:
-            if row[1] != points[-1][1]:
-                points.append(row)
-        if points[-1][0] != now:
-            points.append([now, used])
-        win = {
-            "minutes": minutes,
-            "used": used,
-            "reset": reset,
-            "count": len(series),
-            "series": points,
-            "delta": round(delta, 3),
-            "slope": None,
-            "end": None,
-            "tokens": None,
-        }
-        if (
-            len(series) >= 3
-            and delta >= 2
-            and elapsed >= (0.5 if minutes > 300 else 1 / 6)
-        ):
-            slope = delta / elapsed
-            win["slope"] = slope
-            win["end"] = now + round(remain / slope * 3600000)
-            seen = sum(
-                c[4] + c[7]
-                for s in sessions
-                if s["kind"] != "review"
-                for c in s["calls"]
-                if (c[11] if len(c) > 11 else s["provider"]) in ("openai", "")
-                and (c[12] if len(c) > 12 else s.get("_account", "")) == account
-                and (len(c) <= 13 or c[13] != "api")
-                if first < c[0] <= now and c[1].startswith("gpt-")
-            )
+        items = groups.get(minutes)
+        if not items or items[-1][1][-1][0] != now or items[-1][0] != reset:
+            if 0 < minutes <= 525600 and 0 < reset < 8640000000000000:
+                win = pace.analyze([[now, used]], minutes, reset)
+                win["invalid"] = True
+                report["windows"].append(win)
+            continue
+        series = items[-1][1]
+        win = pace.analyze(series, minutes, reset, items[:-1])
+        if win["slope"]:
+            seen = observed(sessions, series[0][0], now, account)
             if seen:
-                win["tokens"] = round(seen * remain / delta)
+                win["tokens"] = round(seen * (100 - used) / win["delta"])
         report["windows"].append(win)
-    return report
+    return report if report["windows"] else None
 
 
 def accounts(samples, sessions):
@@ -130,5 +137,6 @@ def accounts(samples, sessions):
     for row in samples:
         groups.setdefault(row[3], []).append(row)
     return sorted(
-        [forecast(rows, sessions) for rows in groups.values()], key=lambda q: -q["time"]
+        [q for rows in groups.values() if (q := forecast(rows, sessions))],
+        key=lambda q: -q["time"],
     )

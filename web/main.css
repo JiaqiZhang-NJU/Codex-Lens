@@ -244,3 +244,27 @@ dt{color:var(--muted)}dd{text-align:right;overflow-wrap:anywhere}
 .entries{row-gap:10px}
 @media(max-height:780px){.navgroup:not(:first-child){margin-top:17px}.navitem{min-height:40px}#sidefoot{padding-top:12px}}
 
+
+.quotaForm>label{display:grid;gap:6px;margin:14px 0}
+.quotaForm h3:not(:first-child),.insights>h3{margin:22px 0 10px}
+.quotaForm input:not([type=checkbox]){width:100%;min-width:0}
+.quotaForm p,.quotaPanel p.muted{font-size:13px;color:var(--muted);line-height:1.75;margin:16px 0 0}
+.quotaForm h3+p{margin:8px 0 14px}
+.quotaPanel .head small{display:flex;align-items:center;gap:5px}
+.paceGrid,.insightGrid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:20px}
+.paceGrid b{display:block;font-size:21px;margin:5px 0 8px}
+.paceGrid .track{background:var(--track);height:5px;border-radius:4px;overflow:hidden}
+.paceGrid i{height:100%;background:var(--blue);display:block;border-radius:4px}
+.paceGrid>div:last-child i{background:var(--green)}
+.scenario{padding:14px 16px;background:var(--hover);border-radius:10px;color:var(--muted);font-size:13px}
+.scenario b{color:var(--ink)}
+.risk{color:var(--red);background:color-mix(in srgb,var(--red) 9%,transparent)}
+.insightGrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:32px;margin:24px 0}
+.insightGrid h3{margin:0 0 10px}
+.rankLine{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) auto 59px;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}
+.rankLine small{text-align:right}
+.insights .link{display:inline-block;white-space:nowrap;max-width:100%;text-overflow:ellipsis;overflow:hidden;text-align:left;vertical-align:bottom}
+.lowHits .link{max-width:250px}
+@media(max-width:880px){.paceGrid{grid-template-columns:repeat(3,minmax(0,1fr))}.insightGrid{grid-template-columns:minmax(0,1fr);gap:20px}}
+@media(max-width:640px){.paceGrid{gap:14px}.paceGrid b{font-size:16px}.paceGrid small,.qmetrics small{font-size:11px}.quotaMain{justify-content:space-around}.quotaPanel .qmetrics>div>small:last-child{display:none}.quotaPanel .head{gap:9px}.rankLine{gap:5px}}
+@media(max-width:380px){.paceGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}

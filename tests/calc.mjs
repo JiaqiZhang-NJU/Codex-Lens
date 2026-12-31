@@ -44,3 +44,15 @@ assert.equal(group(mapped,'account').length,2);
 assert.ok(exportCSV(mapped,false).includes('FAKE1'));
 assert.ok(!exportCSV(mapped,true).includes('FAKE1'));
 
+
+import {budget} from '../web/quota.js';
+const week={minutes:10080,reset:now+144*HOUR,used:63,today:{spent:8.32}};
+const config={budgets:{}},q={time:now,account:'test'};
+const b=budget(q,week,config,now);
+assert.equal(b.suggest.toFixed(2),'6.17');
+assert.equal(b.over.toFixed(2),'2.15');
+config.budgets['test/10080']=9;
+assert.equal(budget(q,week,config,now).over.toFixed(2),'-0.68');
+assert.equal(budget(q,week,config,now+7*HOUR).spent,null);
+assert.equal(budget(q,week,config,week.reset).valid,false);
+console.log('Dynamic budget, overrides, staleness and reset verified.');

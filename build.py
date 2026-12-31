@@ -28,6 +28,8 @@ subprocess.run(
         str(here / ".build"),
         "--add-data",
         str(here / "web") + ":web",
+        "--add-data",
+        str(here / "app.ico") + ":.",
         "--hidden-import",
         "zstandard.backend_c",
         "--log-level",
