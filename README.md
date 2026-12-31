@@ -1,10 +1,10 @@
 # Codex Lens
 
-Windows 上的本地 Codex 用量面板 · v1.3.1
+Windows 上的本地 Codex 用量面板 · v1.4.0
 
 按项目、模型或会话追踪 Token 消耗，从趋势图查看单次调用，还可以导出 CSV。程序只读取本机可用的 Codex 记录，不需要 API Key。
 
-[下载 Windows x64 稳定版](https://jqzhang.top/codex-lens/downloads/latest/CodexLens.exe) · [网站与预算试算](https://jqzhang.top/codex-lens/) · [校验文件](https://jqzhang.top/codex-lens/downloads/v1.3.1/SHA256SUMS.txt) · [反馈问题](https://github.com/JiaqiZhang-NJU/Codex-Lens/issues)
+[下载 Windows x64 稳定版](https://jqzhang.top/codex-lens/downloads/latest/CodexLens.exe) · [网站与预算试算](https://jqzhang.top/codex-lens/) · [校验文件](https://jqzhang.top/codex-lens/downloads/v1.4/SHA256SUMS.txt) · [反馈问题](https://github.com/JiaqiZhang-NJU/Codex-Lens/issues)
 
 双击 **CodexLens.exe**，面板会在默认浏览器中打开。首次运行会建立本地索引，无需安装 Python、Node.js 或浏览器插件。若要从源码运行，请看文末的构建步骤。
 
@@ -19,9 +19,15 @@ Windows 上的本地 Codex 用量面板 · v1.3.1
 
 [更新记录](CHANGELOG.md) · [开发路线](ROADMAP.md) · [GitHub 发布页](https://github.com/JiaqiZhang-NJU/Codex-Lens/releases)
 
+## v1.4 的变化
+
+**数据与设置 → 管理账本** 可以检查数据完整性，查看和移除已保留的历史，创建、导入或合并备份。单份日志移除后默认保留已有统计，可自行调整保留期。定期备份默认关闭。另有价格日历、项目与账号别名及匿名导出选项。
+
+[历史保留、迁移、自动备份与隐私指南](docs/ledger.md)
+
 ## v1.3.1 的变化
 
-打开明细后可以连续翻页并导出同一批记录。新数据到达时点击 **刷新明细** 查看新结果。最多保留 8 个明细快照，每个有效 5 分钟。快照过期、重建或恢复后请刷新。额度按各窗口最近一次实际观测计时。已索引的日志目录离线时保留统计并显示提示，目录内单份文件移除仍会同步移除其统计。
+打开明细后可以连续翻页并导出同一批记录。新数据到达时点击 **刷新明细** 查看新结果。最多保留 8 个明细快照，每个有效 5 分钟。快照过期、重建或恢复后请刷新。额度按各窗口最近一次实际观测计时。已索引的日志目录离线时保留统计并显示提示，单份文件移除后的行为由 v1.4 的保留策略控制。
 
 ## v1.3 的变化
 
@@ -75,7 +81,7 @@ Windows 上的本地 Codex 用量面板 · v1.3.1
 
 - 单价单位为每百万 Token 美元。普通输入、缓存读取、缓存写入和输出各计一次。普通输入会扣除缓存读取和写入。默认按标准档模拟，缓存写入按 30 分钟计价。可切换 12 小时，或为标有 priority、fast 的 GPT 调用启用 2 倍快速档模拟。
 - GPT 的内置参考价按单次输入判断长上下文，超过 272,000 时整次输入和缓存按 2 倍、输出按 1.5 倍。DeepSeek 内置的是低谷单价，周一至周五 UTC 01–04 和 06–10 按 2 倍近似，未单独处理中国法定节假日。
-- 按同一套参考单价回算历史，无自动联网调价。未知模型及 codex-auto-review 等路由别名默认保留用量、排除金额，补全单价后可参与模拟。数字带 * 表示只覆盖部分调用。工具、图像等独立收费未额外计入。结果仅供对比，不能用于核对实际账单或反推固定订阅配额。
+- 优先使用调用日期已生效的模型单价，未分段的记录按基础价回算。没有自动联网调价。未知模型及 codex-auto-review 等路由别名默认保留用量、排除金额，补全单价后可参与模拟。数字带 * 表示只覆盖部分调用。工具、图像等独立收费未额外计入。结果仅供对比，不能用于核对实际账单或反推固定订阅配额。
 - 单价快照取自 2026-12-31 查阅的 [OpenAI 定价](https://developers.openai.com/api/docs/pricing/)、[OpenAI 模型页](https://developers.openai.com/api/docs/models)、[DeepSeek 定价](https://api-docs.deepseek.com/quick_start/pricing/)。历史型号包括 [6.2 Astra](https://developers.openai.com/api/docs/models/gpt-6.2-astra)、[6.1 Sol](https://developers.openai.com/api/docs/models/gpt-6.1-sol)、[6 Astra](https://developers.openai.com/api/docs/models/gpt-6-astra)、[6 Sol](https://developers.openai.com/api/docs/models/gpt-6-sol)、[5.6 Sol](https://developers.openai.com/api/docs/models/gpt-5.6-sol)、[5.6 Terra](https://developers.openai.com/api/docs/models/gpt-5.6-terra)、[5.6 Luna](https://developers.openai.com/api/docs/models/gpt-5.6-luna)。
 
 ## 本机数据与退出
@@ -84,7 +90,7 @@ Windows 上的本地 Codex 用量面板 · v1.3.1
 - 索引和设置在 `%LOCALAPPDATA%/CodexLens/`。索引 `usage.db` 保存目录、ID、模型、时间和计数等本地元数据，不保存对话正文。会话标题在内存中使用。数据未加密，勿公开分享此目录或完整日志。**数据与设置** 提供截图隐私模式，会隐藏名称并在导出时省略项目路径，仍保留 ID。
 - Windows 下每约 4 秒检查目录变更信号和最近活跃文件，每约 30 秒完整核对目录。页面轮询后刷新。弹窗打开时暂停替换当前页面，避免打断操作。默认仅监听本机 `127.0.0.1` 随机端口，使用每次启动生成的随机地址。网页资源随程序内置。不要把浏览器地址当成固定书签，下一次直接双击程序。
 - 默认关闭所有面板后，约 4 分钟无页面心跳即停止。开启后台监控后将继续运行。也可在 **数据与设置 → 停止** 立即关闭本地服务。浏览器长时间冻结后台标签时服务也可能停止，重新打开程序即可。
-- 若日志被移动、压缩或修复，可点 **重建索引**。清理缓存还会收缩数据库。重建前请备份，已移除原日志的统计可能丢失。退出程序后也可单独备份 `settings.json` 和 `view.json`。移除程序时，可先停止服务，再按需处理程序和本地数据目录。保留原始 Codex 日志。
+- 若日志被移动、压缩或修复，可点 **重建索引**。清理缓存还会收缩数据库。重建前请备份，已离线文件按保留策略处理。退出程序后也可单独备份 `settings.json` 和 `view.json`。移除程序时，可先停止服务，再按需处理程序和本地数据目录。保留原始 Codex 日志。
 - 只统计本机可读取的记录，未同步的云端或其他设备记录不在其中。若已有其他设备的本地 Codex 目录副本，可把该目录拖到 EXE 上附加统计。应选择包含 `sessions` 的上级目录，避免使用不可信日志。多个数据源使用独立索引，相同会话 ID 以记录较多的副本为基础，按时间、轮次和用量合并其他副本的独有调用。时间、轮次、模型一致但数值冲突时保留优先副本，冲突数在数据质量页显示。
 
 ## 可选启动方式
@@ -118,6 +124,8 @@ node --experimental-default-type=module tests/calc.mjs
 ./.venv/Scripts/python.exe build.py
 ./.venv/Scripts/python.exe -m pip install playwright
 ./.venv/Scripts/python.exe tests/ui.py dist/CodexLens.exe
+./.venv/Scripts/python.exe tests/live_pages.py dist/CodexLens.exe
+./.venv/Scripts/python.exe tests/ledger_ui.py dist/CodexLens.exe
 ```
 
 界面测试默认使用临时生成的数据。运行 `tests/ui.py dist/CodexLens.exe --live` 会读取本机真实日志，使用临时索引与测试设置。该模式面向本机已有历史、当日有用量和额度记录的情况。

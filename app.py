@@ -5,6 +5,9 @@ import argparse
 from concurrent.futures import Future
 from queue import SimpleQueue, Empty
 import maintenance
+import vault
+import ledger
+import zipfile
 import gzip
 import hashlib
 import http.server
@@ -35,6 +38,7 @@ WEB = Path(__file__).parent / "web"
 ASSETS = {
     "": ("index.html", "text/html"),
     "main.css": ("main.css", "text/css"),
+    "ledger.js": ("ledger.js", "text/javascript"),
     "quota.js": ("quota.js", "text/javascript"),
     "main.js": ("main.js", "text/javascript"),
     "calc.js": ("calc.js", "text/javascript"),
@@ -93,6 +97,8 @@ class Monitor:
         self.revision = 0
         self.data = None
         self.offline = 0
+        self.backup_warning = ""
+        self.due = 0
         self.error = ""
         self.last = 0
         self.touch = time.monotonic()
@@ -109,6 +115,7 @@ class Monitor:
                     for x in (
                         self.recovered,
                         self.desktop.warning,
+                        self.backup_warning,
                         (
                             f"{self.offline} 个日志目录离线，显示上次读取的统计。请重新连接后同步。"
                             if self.offline
@@ -130,6 +137,7 @@ class Monitor:
             save_json(self.cfg, values)
             self.settings = values
             self.recovered = ""
+            self.due = 0
         self.wake.set()
 
     def on_progress(self, n, total, count):
@@ -160,8 +168,43 @@ class Monitor:
                     except Empty:
                         pass
                     self.snapshots.sweep(
-                        clear=task in ("restore", "clear") or self.force
+                        clear=task in ("restore", "clear", "repair", "merge", "discard")
+                        or self.force
                     )
+                    if task in ("merge", "discard"):
+                        self.pages.clear()
+                        manual = True
+                    if task == "vault":
+                        entries = maintenance.backups(self.folder)
+                        response = dict(
+                            history=ledger.history(idx),
+                            backups=entries,
+                            db=idx.db.execute("PRAGMA page_count").fetchone()[0]
+                            * idx.db.execute("PRAGMA page_size").fetchone()[0],
+                            wal=sum(
+                                f.stat().st_size
+                                for f in self.folder.glob("usage.db-wal")
+                            ),
+                            free=shutil.disk_usage(self.folder).free,
+                            backupSize=sum(r["size"] for r in entries),
+                        )
+                    if task == "health":
+                        response = ledger.health(idx)
+                    if task == "forgetBackup":
+                        vault.remove(self.folder, body.get("id"))
+                    if task == "merge":
+                        response = ledger.merge(
+                            idx, body.get("id"), self.settings, self.view
+                        )
+                    if task == "discard":
+                        response = ledger.discard(idx, body.get("id"))
+                    if task == "repair":
+                        response = {
+                            "safety": maintenance.backup(
+                                idx, self.settings, self.view, auto=True
+                            )
+                        }
+                        self.force = True
                     if task == "backup":
                         response = {
                             "id": maintenance.backup(idx, self.settings, self.view)
@@ -178,6 +221,7 @@ class Monitor:
                         manual = True
                     if task == "clear":
                         self.force = True
+                    idx.retention = self.settings["retention"]
                     if self.force:
                         self.force = False
                         idx.clear()
@@ -197,7 +241,12 @@ class Monitor:
                         break
                     if task == "clear":
                         idx.db.execute("VACUUM")
-                    if changed or not self.revision or self.error or task == "restore":
+                    if (
+                        changed
+                        or not self.revision
+                        or self.error
+                        or task in ("restore", "merge", "discard")
+                    ):
                         stats = idx.stats()
                         quotas = idx.quotas()
                         compact = [
@@ -241,6 +290,18 @@ class Monitor:
                             self.quotas = quotas
                             self.data = data
                             self.revision += 1
+                    if task == "repair":
+                        response.update(ledger.health(idx))
+                    if time.monotonic() >= self.due:
+                        self.due = time.monotonic() + 60
+                        try:
+                            self.backup_warning = vault.scheduled(
+                                idx, self.settings, self.view
+                            )
+                        except (OSError, sqlite3.DatabaseError, ValueError):
+                            self.backup_warning = (
+                                "无法完成定期备份，请检查备份目录和可用空间。"
+                            )
                     self.error = ""
                     self.last = int(time.time() * 1000)
                     try:
@@ -362,6 +423,49 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.reply(403)
         m = self.server.mon
         m.touch = time.monotonic()
+        if path in ("importZip", "exportZip"):
+            try:
+                n = int(self.headers.get("Content-Length", "0"))
+                if not 0 < n <= vault.LIMIT or (path == "exportZip" and n > 1024):
+                    return self.reply(400)
+                with tempfile.TemporaryFile(dir=m.folder) as tmp:
+                    if path == "importZip":
+                        while n:
+                            buf = self.rfile.read(min(n, 1024**2))
+                            if not buf:
+                                raise ValueError()
+                            tmp.write(buf)
+                            n -= len(buf)
+                        tmp.seek(0)
+                        return self.reply(
+                            200, encode(dict(id=vault.load(m.folder, tmp)))
+                        )
+                    name = json.loads(self.rfile.read(n))["id"]
+                    vault.export(m.folder, name, tmp)
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/zip")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header(
+                        "Content-Disposition",
+                        'attachment; filename="CodexLens-' + name + '.zip"',
+                    )
+                    self.send_header("Content-Length", str(tmp.tell()))
+                    self.end_headers()
+                    tmp.seek(0)
+                    shutil.copyfileobj(tmp, self.wfile)
+                    return
+            except (
+                OSError,
+                ValueError,
+                TypeError,
+                KeyError,
+                sqlite3.Error,
+                zipfile.BadZipFile,
+                RuntimeError,
+                EOFError,
+                OverflowError,
+            ):
+                return self.reply(400)
         if path == "update":
             try:
                 return self.reply(200, encode(maintenance.check_version()))
@@ -372,6 +476,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             "detail",
             "options",
             "forget",
+            "vault",
+            "health",
+            "merge",
+            "discard",
+            "repair",
+            "forgetBackup",
             "csv",
             "view",
             "backup",
@@ -385,7 +495,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 body = json.loads(self.rfile.read(n))
                 if not isinstance(body, dict):
                     raise ValueError()
-                if path in ("backup", "restore", "clear"):
+                if path in (
+                    "backup",
+                    "restore",
+                    "clear",
+                    "vault",
+                    "health",
+                    "merge",
+                    "discard",
+                    "repair",
+                    "forgetBackup",
+                ):
                     return self.reply(200, encode(m.maintain(path, body)))
                 if path == "view":
                     values = preferences.validate(body)
@@ -466,7 +586,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "settings":
             try:
                 n = int(self.headers.get("Content-Length", "0"))
-                if not 0 < n <= 131072:
+                if not 0 < n <= 4194304:
                     raise ValueError()
                 m.update(json.loads(self.rfile.read(n)))
             except (TypeError, ValueError, OverflowError, RecursionError):

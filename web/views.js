@@ -82,7 +82,7 @@ function distribution(v){
  return `<section class="card distribution"><div class="head"><h2>模型分布</h2><a class="link" href="#models">全部模型 ${icon('right',14)}</a></div>${total?`<div class="donut">${ring(top.map(x=>x.total),short(total),'总 Token')}</div><div class="shares">${list}</div>`:empty()}</section>`
 }
 function bucketName(v,key,k){
- if(key==='account')return accountLabel(k==='anonymous'?'':k);
+ if(key==='account')return (!v.cfg.hideNames&&v.cfg.accountLabels?.[k])||accountLabel(k==='anonymous'?'':k);
  if(key==='billing')return billLabels[k]||'未知来源';
  if(key==='project')return projectName(v,k);
  if(key==='model')return human(k);
@@ -187,7 +187,7 @@ function costView(v){
  ${savings(v)}${priceNote(v)}`
 }
 function priceNote(v){
- return `<section class="card prose"><h2>计价说明</h2><p>按 2026-12-31 的参考价或自定义单价回算，单位为美元。普通输入、缓存命中、缓存写入和输出分别计价。推理已包含在输出内。未提供单价的模型不参与金额合计，包括无法确认底层模型的自动审批。</p>
+ return `<section class="card prose"><h2>计价说明</h2><p>优先按调用当天生效的单价计算，更早记录采用基础模拟价或 2026-12-31 的参考价，单位为美元。普通输入、缓存命中、缓存写入和输出分别计价。推理已包含在输出内。未提供单价的模型不参与金额合计，包括无法确认底层模型的自动审批。</p>
  <p>GPT 单次输入超过 272,000 时，整次输入与缓存按 2 倍、输出按 1.5 倍计算。缓存写入采用普通输入的 ${v.cfg.write12?'2.5 倍（12 小时）':'1.25 倍（30 分钟）'}。${v.cfg.speed?'带有 priority 或 fast 标记的 GPT 调用额外按 2 倍模拟。':'所有 GPT 档位按 Standard 模拟。'}DeepSeek 工作日 UTC 01–04 和 06–10 时段按低谷单价的 2 倍估算，未校正法定节假日。工具、图片及其他额外服务费用未单独计入。</p><p>参考 <a target="_blank" rel="noopener noreferrer" href="https://developers.openai.com/api/docs/pricing/">OpenAI API 价格</a> · <a target="_blank" rel="noopener noreferrer" href="https://api-docs.deepseek.com/quick_start/pricing/">DeepSeek API 价格</a>。面板不会自动联网更新。</p></section>`
 }
 
@@ -197,6 +197,11 @@ function desktopView(v){
  <div class="preference"><div>后台持续监控<small>${v.tray?'托盘图标可查看剩余额度，右键打开面板或退出。':'正常双击 Windows 版可在托盘查看剩余额度。'}开启后关闭标签页也会继续统计。</small></div>${toggle('background',v.cfg.background)}</div>
  <div class="preference"><div>登录 Windows 时启动<small>${v.startup==null?'使用默认数据目录的 Windows 独立版可设置。':'登录后在后台运行，不自动打开浏览器。移动程序后需重新开启。'}</small></div>${v.startup==null?act('startup','不可用','btn','','disabled'):toggle('startup',v.startup)}</div>
  <div class="preference"><div>检查新版本<small>仅点击时访问 jqzhang.top 获取版本号，不发送用量或本机路径。</small></div>${act('update','检查更新','btn')}</div></section>
+ <section class="card prose"><div class="head"><h2>历史账本</h2><span class="pill">仅本机</span></div>
+ <div class="preference"><div>历史用量与备份<small>管理已离线的记录、定期备份和 ZIP 迁移。可核对统计与数据库完整性。</small></div>${act('vault','管理账本','btn primary')}</div>
+ <div class="preference"><div>模型价格日历<small>按调用日期应用价格，不改动生效日之前的账单。</small></div>${act('calendar','编辑历史单价')}</div>
+ <div class="preference"><div>项目与账号别名<small>自定义显示名称，原始记录保持不变。</small></div>${act('labels','编辑别名')}</div>
+ <div class="preference"><div>匿名导出明细<small>去掉目录、账号、会话和轮次 ID，隐藏提供方及自定义模型名。时间只保留日期。</small></div>${toggle('anonymousExport',v.cfg.anonymousExport)}</div></section>
  <section class="card prose"><div class="head"><h2>本地备份与维护</h2><small>SQLite · 逐条索引</small></div>
  <div class="preference"><div>数据库与偏好<small>在数据目录的 backups 文件夹保存快照。备份含本地路径及用量，请妥善保管。恢复前自动备份当前状态。</small></div><div class="row wrap">${act('backups','恢复备份')}${act('backup','立即备份','btn primary')}</div></div>
  <div class="preference"><div>清理缓存<small>清除可重建的索引与汇总，再从现有日志重建并收缩数据库。保留原日志、设置和备份。</small></div>${act('clearCache','清理缓存','btn warn')}</div></section>`
@@ -208,7 +213,7 @@ function settingsView(v){
  return desktopView(v)+`<section class="card prose"><div class="head"><h2>本机数据源</h2>${act('rebuild',icon('refresh',16)+'重建索引','btn')}</div><p>${v.cfg.hideNames?'已隐藏本地目录':v.data.roots.map(esc).join(' · ')}</p>
  <div class="facts">${rows.map(([name,val])=>`<div><span>${name}</span><b>${val}</b></div>`).join('')}</div>
  ${Object.keys(x.errors).length?`<p>${Object.entries(x.errors).map(([k,e])=>esc(k+' · '+e)).join('<br>')}</p>`:''}
- <p>每 4 秒检查变更信号与活跃文件，约每 30 秒核对全部目录。${x.retained?'含 '+num(x.retained)+' 份仅在备份中保留的日志统计。':''}首次建立索引或重建时会扫描完整日志。索引和设置保存在 <code>${v.cfg.hideNames?'已隐藏':esc(v.data.folder)}</code>，不写入对话正文。会话标题来自本机索引，仅在内存中使用。</p></section>
+ <p>每 4 秒检查变更信号与活跃文件，约每 30 秒核对全部目录。${x.retained?'含 '+num(x.retained)+' 份保留的历史或导入记录。':''}首次建立索引或重建时会扫描完整日志。索引和设置保存在 <code>${v.cfg.hideNames?'已隐藏':esc(v.data.folder)}</code>，不写入对话正文。会话标题来自本机索引，仅在内存中使用。</p></section>
  <section class="card prose"><h2>偏好设置</h2>
  <div class="preference"><div>隐藏项目与会话名称<small>适合截图。导出时省略项目路径，会话 ID 仍会保留。</small></div>${act('privacy',v.cfg.hideNames?'已开启':'已关闭','btn'+(v.cfg.hideNames?' chosen':''))}</div>
  <div class="preference"><div>额度预算与提醒<small>设置每日预算、低余额提醒、静默时段和系统通知。</small></div>${act('budget','编辑规则','btn')}</div>
@@ -250,7 +255,7 @@ function filterDialog(v){
 function priceDialog(v){
  const names=[...new Set([...v.options.model,...Object.keys(v.rates)])].sort();
  const rows=names.map((m,i)=>`<tr data-model="${esc(m)}"><td>${esc(m)}</td>${[0,1,2].map(j=>`<td><input aria-label="${esc(m)} ${['普通输入','缓存命中','输出'][j]}" type="number" min="0" step="any" max="1000000" placeholder="${v.data.rates[m]?.[j]??'未知'}" value="${v.cfg.rates[m]?.[j]??''}"></td>`).join('')}</tr>`);
- return modal('单价与月费',`<label class="row">订阅月费（USD）<input type="number" min="0" step="any" max="1000000" id="monthly" value="${v.cfg.monthly||''}" placeholder="可选"></label><p>每百万 Token 的美元单价，灰字为默认值。整行留空恢复默认。未知模型需填全三项才计价。</p>
+ return modal('单价与月费',`<label class="row">订阅月费（USD）<input type="number" min="0" step="any" max="1000000" id="monthly" value="${v.cfg.monthly||''}" placeholder="可选"></label><p>每百万 Token 的美元单价，灰字为默认值。这里编辑基础价格，重新计算未设置分段价格的历史。按日期调整请使用「历史账本」中的价格日历。整行留空恢复默认。未知模型需填全三项才计价。</p>
  ${table(['模型','普通输入','缓存命中','输出'],rows,'prices')}
  <div class="checks"><label><input type="checkbox" id="speed" ${v.cfg.speed?'checked':''}>GPT 快速档按 2 倍模拟</label><label><input type="checkbox" id="write12" ${v.cfg.write12?'checked':''}>缓存写入按 12 小时模拟</label></div>`,
  act('defaults','清除自定义单价')+act('savePrice','保存并重新计算','btn primary'),true)

@@ -8,11 +8,11 @@ import re
 import sqlite3
 import urllib.request
 
-from storage import SCHEMA
+from storage import SCHEMA, DDL
 import metrics
 import preferences
 
-VERSION = "1.3.1"
+VERSION = "1.4.0"
 SITE = "https://jqzhang.top/codex-lens/"
 ID = r"\d{8}-\d{6}-\d{6}"
 FILES = ("usage.db", "settings.json", "view.json")
@@ -52,6 +52,9 @@ def backups(folder):
                     "version": meta["version"],
                     "auto": bool(meta.get("auto")),
                     "size": (d / "usage.db").stat().st_size,
+                    "scheduled": bool(meta.get("scheduled")),
+                    "period": meta.get("period", ""),
+                    "imported": bool(meta.get("imported")),
                 }
             )
         except (ValueError, KeyError, TypeError, OSError):
@@ -59,7 +62,7 @@ def backups(folder):
     return result
 
 
-def backup(index, cfg, view, auto=False):
+def backup(index, cfg, view, auto=False, period=""):
     folder = index.folder
     name = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     base = folder / "backups"
@@ -74,7 +77,16 @@ def backup(index, cfg, view, auto=False):
     dump(directory / "settings.json", cfg)
     dump(directory / "view.json", view)
     hashes = {file: sha(directory / file) for file in FILES}
-    dump(directory / "manifest.json", dict(version=VERSION, auto=auto, hashes=hashes))
+    dump(
+        directory / "manifest.json",
+        dict(
+            version=VERSION,
+            auto=auto,
+            scheduled=bool(period),
+            period=period,
+            hashes=hashes,
+        ),
+    )
     return name
 
 
@@ -95,11 +107,28 @@ def files(folder, name):
     return path, cfg, view
 
 
-def install(index, path):
-    with closing(
-        sqlite3.connect((path / "usage.db").resolve().as_uri() + "?mode=ro", uri=True)
-    ) as src:
-        src.execute("PRAGMA trusted_schema=OFF")
+def validate_db(src):
+    with closing(sqlite3.connect(":memory:")) as reference:
+        reference.executescript(DDL)
+        expected = {
+            r[0]
+            for r in reference.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            )
+        }
+        actual = {
+            r[0]
+            for r in src.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+            )
+        }
+        if (
+            actual != expected
+            or src.execute(
+                "SELECT 1 FROM sqlite_master WHERE lower(sql) LIKE '%virtual table%'"
+            ).fetchone()
+        ):
+            raise ValueError("schema")
         if src.execute("PRAGMA user_version").fetchone()[0] != SCHEMA:
             raise ValueError("schema")
         if src.execute("PRAGMA quick_check").fetchone()[0] != "ok":
@@ -111,9 +140,17 @@ def install(index, path):
         for t in ("sources", "threads", "hourly", "calls", "samples", "state"):
             columns = list(src.execute("PRAGMA table_info(" + t + ")"))
             if not columns or columns != list(
-                index.db.execute("PRAGMA table_info(" + t + ")")
+                reference.execute("PRAGMA table_info(" + t + ")")
             ):
                 raise ValueError("schema")
+
+
+def install(index, path):
+    with closing(
+        sqlite3.connect((path / "usage.db").resolve().as_uri() + "?mode=ro", uri=True)
+    ) as src:
+        src.execute("PRAGMA trusted_schema=OFF")
+        validate_db(src)
         src.backup(index.db)
         with index.db:
             index.db.execute("INSERT OR REPLACE INTO state VALUES ('restored','1')")
@@ -123,6 +160,8 @@ def restore(index, name, cfg, view):
     path, new_cfg, new_view = files(index.folder, name)
     # Restoring old statistics never changes whether a process stays running.
     new_cfg["background"] = cfg["background"]
+    for k in ("schedule", "retention", "copies", "maxMiB", "notify", "anonymousExport"):
+        new_cfg[k] = cfg[k]
     safety = backup(index, cfg, view, True)
     try:
         install(index, path)

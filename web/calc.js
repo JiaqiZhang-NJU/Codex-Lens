@@ -29,8 +29,10 @@ export function span(preset,now,first,custom){
  return [a,b]
 }
 export function charge(c,rates,cfg){
- if(!Object.hasOwn(rates,c.model))return null;
- const [input,read,output]=rates[c.model];
+ const overrides=cfg.priceHistory?.[c.model];
+ const date=overrides&&Object.keys(overrides).filter(x=>x<=day(c.t)).sort().at(-1);
+ if(!date&&!Object.hasOwn(rates,c.model))return null;
+ const [input,read,output]=overrides?.[date]??rates[c.model];
  const isGPT=c.model.startsWith('gpt-'), isDS=c.model.startsWith('deepseek-');
  const long=isGPT&&c.i>272000;
  let factor=cfg.speed&&isGPT&&['priority','fast'].includes(c.tier)?2:1;
@@ -115,4 +117,3 @@ export function exportCSV(all,privateMode){
  for(const c of all)lines.push([new Date(c.t).toLocaleString('sv-SE',{hour12:false}),privateMode?'':c.path,c.id,c.s.parent,c.turn,c.kind,c.provider,c.model,c.effort,c.tier,c.i,c.c,c.w,c.i-c.c,c.o,c.q,c.total,c.price?c.price.total.toFixed(8):'',c.derived?'累计差分':'单次用量',privateMode?'':accountLabel(c.account==='anonymous'?'':c.account),billLabels[c.billing]]);
  return '\ufeff'+lines.map(l=>l.map(safeCell).join(',')).join('\r\n')
 }
-

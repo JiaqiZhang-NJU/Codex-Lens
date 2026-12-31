@@ -1,3 +1,4 @@
+import {bookActions,bookAction} from './ledger.js';
 import {day,span,add,DAY,rows,safeCell} from './calc.js';
 import {$,icon,act,num,time,label,metrics,esc} from './widgets.js';
 import {names,initial,blankFilters,build,header,view,picker,filterDialog,priceDialog,detail,one,modal,tooltip,sessionName,reportHeads,reportRows} from './views.js';
@@ -314,8 +315,8 @@ async function desktopAction(a,x,btn){
   const rows=items.map(b=>`<div class="preference"><div>${name(b.id)}<small>v${esc(b.version)} · ${(b.size/1048576).toFixed(2)} MiB${b.auto?' · 自动备份':''}</small></div>${act('chooseBackup','选择','btn',b.id)}</div>`).join('');
   return open(modal('恢复本地备份',rows||'<p>还没有备份，可以先在数据与设置中创建。</p>',cancel))
  }
- if(a==='chooseBackup')return open(modal('恢复数据库与偏好',`<p>使用 ${name(x)} 的快照替换索引和偏好，恢复前会自动备份。原日志不会被覆盖。恢复后将重新读取快照之后的本机增量。</p>`,cancel+act('restore','确认恢复','btn primary',x)));
- if(a==='clearCache')return open(modal('清理并重建缓存','<p>仅能从现有日志重建。原文件已经移除的统计也会丢失，建议先备份。已保存的设置和备份保留。</p>',cancel+act('clearStorage','确认清理','btn warn')));
+ if(a==='chooseBackup')return open(modal('恢复数据库与偏好',`<p>使用 ${name(x)} 的快照替换索引和偏好，恢复前会自动备份。保留原日志和本机增量。后台、通知、保留策略、定期备份及匿名导出设置不变。</p>`,cancel+act('restore','确认恢复','btn primary',x)));
+ if(a==='clearCache')return open(modal('清理并重建缓存','<p>将重建索引并收缩数据库，按当前保留策略保留历史。建议先备份。原始日志不受影响。</p>',cancel+act('clearStorage','确认清理','btn warn')));
  if(['clearStorage','backup','restore'].includes(a)){
   await saveQueue;
   open(modal('正在处理本地数据','<p>请稍候。数据量较大时可能需要一些时间。</p>'));
@@ -331,6 +332,7 @@ async function desktopAction(a,x,btn){
 async function handle(btn){
  const {act:a,value:x,key}=btn.dataset;
  hideTip();
+ if(bookActions.has(a)){await saveQueue;return bookAction(a,x,{v,open,request,options,save,toast,sync,close})}
  switch(a){
  case 'retry':return sync();
  case 'startup':case 'background':case 'update':case 'backup':case 'backups':case 'restore':case 'chooseBackup':case 'clearCache':case 'clearStorage':return desktopAction(a,x,btn);
@@ -343,7 +345,7 @@ async function handle(btn){
  case 'theme':return save({theme:v.cfg.theme==='dark'?'light':'dark'});
  case 'privacy':return save({hideNames:!v.cfg.hideNames});
  case 'refresh':case 'rebuild':case 'forceRebuild':
-  if(a==='rebuild'&&v.data.stats.retained)return open(modal('重建现有日志的索引','<p>恢复后保留的离线日志将从统计中移除。原始日志和已有备份会保留。</p>',act('close','取消')+act('forceRebuild','继续重建','btn warn')));
+  if(a==='rebuild'&&v.data.stats.retained)return open(modal('重建现有日志的索引','<p>将从现有日志重建，并按当前保留策略处理历史。建议先备份。</p>',act('close','取消')+act('forceRebuild','继续重建','btn warn')));
   if(dlg.open)close();
   scanAt=Date.now();toast(a==='refresh'?'正在同步…':'正在重新读取全部历史…');
   await request(a==='refresh'?'scan':'rebuild',{});scanTimer=setTimeout(sync,500);return;

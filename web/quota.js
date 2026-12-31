@@ -1,6 +1,7 @@
 import {accountLabel,day,DAY,HOUR} from './calc.js';
 import {esc,icon,act,empty,select,segment,dot,ring,linePlot,table,time,duration,windowName,num,short} from './widgets.js';
 
+const alias=(v,k)=>(!v.cfg.hideNames&&v.cfg.accountLabels?.[k||'anonymous'])||accountLabel(k);
 const decimal=x=>x==null?'—':x.toFixed(2);
 const key=(q,w)=>(q.account||'anonymous')+'/'+w.minutes;
 
@@ -17,9 +18,9 @@ function budget(q,w,cfg,now){
 }
 function management(v){
  const q=v.quota;
- const options=Object.fromEntries([['','最近活跃账号'],...v.data.quotas.map(q=>[q.account||'anonymous',accountLabel(q.account)])]);
+ const options=Object.fromEntries([['','最近活跃账号'],...v.data.quotas.map(q=>[q.account||'anonymous',alias(v,q.account)])]);
  if(v.filters.account&&!(v.filters.account in options))options[v.filters.account]='所选账号无额度记录';
- const tools=`<div class="filterline"><div class="row wrap">${select('quotaAccount',options,v.filters.account,'额度账号')}<small>${q?`${accountLabel(q.account)} · ${esc(q.plan||'Codex')} · 最近更新 ${time(q.time,true)}`:'与账号筛选同步'}</small></div>${act('budget',icon('settings',16)+'预算与提醒')}</div>`;
+ const tools=`<div class="filterline"><div class="row wrap">${select('quotaAccount',options,v.filters.account,'额度账号')}<small>${q?`${esc(alias(v,q.account))} · ${esc(q.plan||'Codex')} · 最近更新 ${time(q.time,true)}`:'与账号筛选同步'}</small></div>${act('budget',icon('settings',16)+'预算与提醒')}</div>`;
  if(!q?.windows?.length)return tools+`<section class="card">${empty('没有可用的 Codex 额度快照')}<p>使用订阅账号完成一次会话后，若日志返回额度信息，这里会自动更新。</p></section>`;
  const w=q.windows.find(w=>String(w.minutes)===v.window)||q.windows.find(w=>w.minutes===10080)||q.windows[0];
  const {valid,fresh,left,suggest,spent,custom,limit,over,live}=budget(q,w,v.cfg,v.now);
@@ -69,7 +70,7 @@ function preferenceForm(v){
  const q=v.quota,c=v.cfg;
  const toggles=[['alerts','面板提醒'],['early','预计提前耗尽'],['notify','同时发送 Windows 通知']];
  return `<div class="quotaForm">
- ${q?`<h3>${accountLabel(q.account)} · 每日预算</h3><p>单位为额度百分点。留空时根据剩余时间自动分配。</p>
+ ${q?`<h3>${esc(alias(v,q.account))} · 每日预算</h3><p>单位为额度百分点。留空时根据剩余时间自动分配。</p>
  <div class="dates">${q.windows.map(w=>`<label>${windowName(w.minutes)}窗口<input type="number" data-limit="${key(q,w)}" step="0.01" min="0.01" max="100" placeholder="自动" value="${c.budgets[key(q,w)]??''}"></label>`).join('')}</div>`:''}
  <h3>提醒规则 · 全部账号</h3>
  <div class="checks">${toggles.map(([k,s])=>`<label><input type="checkbox" id="${k}" ${c[k]?'checked':''}>${s}</label>`).join('')}</div>

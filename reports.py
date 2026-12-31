@@ -8,6 +8,7 @@ import sqlite3
 from functools import lru_cache
 
 from metrics import RATES
+from policy import Prices
 from storage import FIELDS, stamp, times
 
 DIMS = {"project", "model", "kind", "effort", "tier", "provider", "account", "billing"}
@@ -136,7 +137,7 @@ class Report:
         self.paths = paths or {}
         self.thread_info = {}
         self.projects = {}
-        self.rates = {**RATES, **settings["rates"]}
+        self.prices = Prices(RATES, settings)
         self.db = sqlite3.connect(
             (folder / "usage.db").resolve().as_uri() + "?mode=ro",
             uri=True,
@@ -159,11 +160,11 @@ class Report:
         db.execute("PRAGMA cache_size=-6144")
         db.execute("BEGIN")
         db.execute(
-            "CREATE TEMP TABLE prices(name TEXT PRIMARY KEY,inrate REAL,readrate REAL,outrate REAL)"
+            "CREATE TEMP TABLE prices(name TEXT,since INTEGER,until INTEGER,inrate REAL,readrate REAL,outrate REAL,PRIMARY KEY(name,since))"
         )
         db.executemany(
-            "INSERT INTO prices VALUES(?,?,?,?)",
-            [(m, *r) for m, r in self.rates.items()],
+            "INSERT INTO prices VALUES(?,?,?,?,?,?)",
+            self.prices.ranges(),
         )
         speed = "(1+priority)" if self.cfg["speed"] else "1"
         write = 2.5 if self.cfg["write12"] else 1.25
@@ -171,7 +172,7 @@ class Report:
           SELECT h.*,h.sid as id,s.kind,s.root,
            uncached*inrate*{speed}/1e6 p0,read_units*readrate*{speed}/1e6 p1,
            write_units*inrate*{speed}*{write}/1e6 p2,output_units*outrate*{speed}/1e6 p3
-          FROM hourly h JOIN threads s USING(sid) LEFT JOIN prices ON h.model=prices.name""")
+          FROM hourly h JOIN threads s USING(sid) LEFT JOIN prices ON h.model=prices.name AND h.slot>=prices.since AND h.slot<prices.until""")
         db.execute("""CREATE TEMP VIEW raw AS
           SELECT c.rowid as rid,c.sid as id,c.sid,c.t,c.model,c.effort,c.tier,c.i,c.c,c.w,c.o,c.q,c.turn,c.derived,
            coalesce(nullif(c.provider,''),'未知') as provider,coalesce(nullif(c.account,''),'anonymous') as account,
@@ -221,6 +222,7 @@ class Report:
             label = parts[-1]
             if len(parts) > 1 and re.fullmatch(r"20\d\d-\d\d-\d\d", parts[-2]):
                 label = parts[-2][5:] + " / " + label
+            label = self.cfg["projectLabels"].get(p, label)
             if self.private is not None:
                 label = self.private.get(p, "项目")
             self.projects[p] = [path, label]
@@ -245,6 +247,8 @@ class Report:
                 + " "
                 + x.replace("-", " ")
             )
+        if key == "account" and not self.cfg["hideNames"]:
+            value += " " + self.cfg["accountLabels"].get(x, "")
         return self.search in value.casefold()
 
     def where(self, raw=False, a=None, b=None, filters=None, search=False):
@@ -463,8 +467,9 @@ class Report:
             r = dict(row)
             m = r["model"]
             price = ""
-            if m in self.rates:
-                inp, read, out = self.rates[m]
+            rate = self.prices.at(m, r["t"])
+            if rate is not None:
+                inp, read, out = rate
                 mult = 2 if self.cfg["speed"] and r["priority"] else 1
                 ordinary = r["i"] - r["c"] - r["w"]
                 units = ordinary + r["w"] * (2.5 if self.cfg["write12"] else 1.25)
@@ -478,7 +483,8 @@ class Report:
                 )
                 price = f"{cost:.8f}"
             account = r["account"]
-            private = self.cfg["hideNames"]
+            anon = self.cfg["anonymousExport"]
+            private = self.cfg["hideNames"] or anon
             label = (
                 "未知账号" if account == "anonymous" else "账号 " + account[:8].upper()
             )
@@ -487,17 +493,17 @@ class Report:
                     safe,
                     [
                         datetime.fromtimestamp(r["t"] / 1000).strftime(
-                            "%Y-%m-%d %H:%M:%S"
+                            "%Y-%m-%d" if anon else "%Y-%m-%d %H:%M:%S"
                         ),
                         "" if private else r["path"],
-                        r["id"],
-                        r["parent"],
-                        r["turn"],
+                        "" if anon else r["id"],
+                        "" if anon else r["parent"],
+                        "" if anon else r["turn"],
                         r["kind"],
-                        r["provider"],
-                        m,
-                        r["effort"],
-                        r["tier"],
+                        "" if anon else r["provider"],
+                        "其他模型" if anon and m not in RATES else m,
+                        "" if anon else r["effort"],
+                        "" if anon else r["tier"],
                         r["i"],
                         r["c"],
                         r["w"],

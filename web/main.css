@@ -273,3 +273,23 @@ dt{color:var(--muted)}dd{text-align:right;overflow-wrap:anywhere}
 #snapshotNote[hidden]{display:none}
 #snapshotNote{margin:8px 0 14px;background:var(--accent);padding:9px 12px;border-radius:9px;justify-content:space-between}
 #snapshotNote small{color:var(--ink)}
+
+.bookStats,.bookFields,.bookRates{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.bookStats div{background:var(--bg);border-radius:12px;padding:14px 16px}
+.bookStats b,.bookStats small{display:block;font-variant-numeric:tabular-nums}
+.bookStats b{font-size:18px;margin-top:5px}
+.bookStats small,.book p{color:var(--muted);font-size:13px}
+.book h3{margin:20px 0 10px;font-size:15px}
+.bookTools{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+.bookRow .bookTools{margin:0}
+.bookFields{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:12px}
+.bookFields label,.bookRates label{display:grid;gap:6px;min-width:0}
+.book input,.book select,.book .select,.bookNames input{width:100%;max-width:100%;min-width:0}
+.bookNames td:first-child{white-space:normal;overflow-wrap:anywhere;max-width:360px;text-align:left}
+.bookNames input{min-width:110px}
+.book input[hidden]{display:none}
+@media(max-width:640px){.bookStats,.bookRates,.bookFields{grid-template-columns:minmax(0,1fr)}.bookStats div{padding:11px;display:flex;justify-content:space-between;gap:5px;align-items:center}.bookStats b{font-size:14px;margin:0}.bookRow .bookTools{flex-basis:100%}.bookStats{gap:5px}.bookTools .btn{font-size:12px;padding:6px 8px}.bookNames td:first-child{max-width:36vw}}
+.dlgBody .book input[type=number]{max-width:none;text-align:left}
+.bookFields .select{display:flex;align-items:center}
+.bookFields label:not(.select),.bookSelect{display:grid;gap:6px;min-width:0}.bookSelect{color:var(--muted);font-size:13px}
+.bookFields .select select{width:100%}

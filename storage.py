@@ -116,6 +116,7 @@ class Index:
         self.roots = roots
         self.errors = {}
         self.offline = set()
+        self.retention = 0
         self.retained = 0
         self.count = 0
         self.titles = {}
@@ -174,7 +175,21 @@ class Index:
         continuing = prior and s.pop("continued", False) and prior["sid"] == sid
         if not continuing:
             if prior:
-                self.remove(prior["fid"])
+                # Rotation may reuse the same filename for a different or shorter session.
+                if self.retention and (
+                    sid != prior["sid"] or len(s["calls"]) < prior["n"]
+                ):
+                    saved = self.folder / "history" / f"{prior['fid']}-{time.time_ns()}"
+                    meta = dict(prior, keptAt=int(time.time() * 1000))
+                    self.db.execute(
+                        "UPDATE sources SET path=?,metadata=? WHERE fid=?",
+                        (str(saved), dumps(meta), meta["fid"]),
+                    )
+                    self.files[saved] = meta
+                    self.count += 1
+                    self.retained += 1
+                else:
+                    self.remove(prior["fid"])
                 dirty[prior["sid"]] = None
             s["fid"] = self.db.execute(
                 "INSERT INTO sources(path,metadata) VALUES(?,?)", (str(path), "")
@@ -229,16 +244,24 @@ class Index:
         db = self.db
         with db:
             if self.reset:
-                for table in (
-                    "threads",
-                    "sources",
-                    "calls",
-                    "samples",
-                    "hourly",
-                    "state",
-                ):
+                # Rebuild derived statistics, keeping records with no active file.
+                if self.migrate:
+                    for table in ("sources", "calls", "samples"):
+                        db.execute("DELETE FROM " + table)
+                    self.files = {}
+                else:
+                    for path, s in list(self.files.items()):
+                        if path in found or (
+                            not s.get("imported") and self.retention == 0
+                        ):
+                            self.remove(s["fid"])
+                            del self.files[path]
+                        else:
+                            dirty[s["sid"]] = None
+                    for table in ("calls", "samples"):
+                        db.execute("UPDATE " + table + " SET hidden=0 WHERE hidden<>0")
+                for table in ("threads", "hourly", "state"):
                     db.execute("DELETE FROM " + table)
-                self.files = {}
                 times.cache_clear()
                 changed = True
             missing = self.files.keys() - found.keys()
@@ -256,10 +279,34 @@ class Index:
                         self.put("restored", value)
                 else:
                     db.execute("DELETE FROM state WHERE k='restored'")
-            self.retained = len(retained)
-            retained.update(
-                f for f in missing if any(f.is_relative_to(p) for p in offline)
-            )
+            now = int(time.time() * 1000)
+            for path, s in self.files.items():
+                if path in found:
+                    if s.pop("keptAt", None) is not None:
+                        db.execute(
+                            "UPDATE sources SET metadata=? WHERE fid=?",
+                            (dumps(s), s["fid"]),
+                        )
+                        dirty[s["sid"]] = None
+                    continue
+                if any(path.is_relative_to(p) for p in offline):
+                    retained.add(path)
+                    continue
+                if s.get("imported") or self.retention or path in retained:
+                    if not s.get("keptAt"):
+                        s["keptAt"] = now
+                        db.execute(
+                            "UPDATE sources SET metadata=? WHERE fid=?",
+                            (dumps(s), s["fid"]),
+                        )
+                        dirty[s["sid"]] = None
+                    if (
+                        s.get("imported")
+                        or self.retention <= 0
+                        or now - s["keptAt"] < self.retention * 86400000
+                    ):
+                        retained.add(path)
+            self.retained = sum(bool(self.files[p].get("keptAt")) for p in retained)
             self.count += len(retained)
             for path in missing - retained:
                 old = self.files.pop(path)
@@ -287,6 +334,18 @@ class Index:
                     self.ingest(path, st, self.files.get(path), dirty)
                 except (OSError, zstandard.ZstdError) as e:
                     errors[path.name] = type(e).__name__
+            if self.reset and self.setting("zone") != self.zone and dirty:
+                for path, s in self.files.items():
+                    if s.get("keptAt"):
+                        rows = list(
+                            db.execute(
+                                "SELECT rowid,t FROM calls WHERE fid=?", (s["fid"],)
+                            )
+                        )
+                        db.executemany(
+                            "UPDATE calls SET slot=?,d=?,m=? WHERE rowid=?",
+                            ((*times(t // 60000), rid) for rid, t in rows),
+                        )
             if dirty or self.reset:
                 self.refresh(dirty)
                 db.execute("DELETE FROM state WHERE k='quotas'")
@@ -306,7 +365,13 @@ class Index:
             grouped[source["sid"]].append((path, source))
         for copies in grouped.values():
             copies.sort(
-                key=lambda x: (x[1]["n"], x[1]["mtime"], str(x[0])), reverse=True
+                key=lambda x: (
+                    not x[1].get("keptAt"),
+                    x[1]["n"],
+                    x[1]["mtime"],
+                    str(x[0]),
+                ),
+                reverse=True,
             )
         return grouped
 

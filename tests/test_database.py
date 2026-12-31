@@ -348,7 +348,7 @@ class Desktop(unittest.TestCase):
         with patch("urllib.request.build_opener") as factory:
             send = factory.return_value.open
             send.return_value.__enter__.return_value.read.return_value = (
-                b'{"version":"1.4.0"}'
+                b'{"version":"9.0.0"}'
             )
             self.assertTrue(maintenance.check_version()["available"])
             req = send.call_args.args[0]

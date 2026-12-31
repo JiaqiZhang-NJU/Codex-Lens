@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 import math
+import policy
 import re
 import pace
 
@@ -76,6 +77,7 @@ def settings(d):
     ):
         raise ValueError()
     return {
+        **policy.validate(d),
         "background": bool(d.get("background", False)),
         "budgets": budgets,
         "thresholds": sorted(set(thresholds), reverse=True),
