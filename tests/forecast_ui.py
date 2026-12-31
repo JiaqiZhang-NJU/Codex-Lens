@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 from random import Random
 import tempfile
+import time
 from playwright.sync_api import expect, sync_playwright
 import ui
 
@@ -35,8 +36,8 @@ def fixture(root):
         )
         n = 0
         for i in range(40, -1, -1):
-            start = ui.NOW - timedelta(days=i, hours=2)
-            reset = int((start + timedelta(hours=5)).timestamp()) + 1
+            start = ui.NOW.replace(microsecond=0) - timedelta(days=i, hours=2)
+            reset = int((start + timedelta(hours=5)).timestamp())
             total = 0
             factor = (0.63, 0.81, 1.26, 1.34)[i % 4] if i else 1.24
             for k in range(31 if i else 13):
@@ -82,8 +83,23 @@ def run(browser, folder):
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.set_default_timeout(12000)
     try:
+        # Wait for indexing and validate the fixture independently from the UI.
+        deadline = time.monotonic() + 60
+        while True:
+            pulse = ui.get(url, "pulse")
+            assert not pulse["error"], pulse["error"]
+            if pulse["rev"]:
+                break
+            assert time.monotonic() < deadline, "initial scan timed out"
+            time.sleep(0.1)
+        window = ui.get(url, "data")["quotas"][0]["windows"][0]
+        assert window["minutes"] == 300 and not window.get("invalid"), window
         page.goto(url + "#quota")
-        page.wait_for_selector("#personal")
+        try:
+            page.wait_for_selector("#personal", timeout=30000)
+        except Exception:
+            print("Quota page:", errors, page.locator("body").inner_text()[:450])
+            raise
         expect(page.locator(".profiles strong")).to_have_count(3)
         expect(page.locator(".pairs>div")).to_have_count(16)
         expect(page.locator(".slotRow i")).to_have_count(48)
