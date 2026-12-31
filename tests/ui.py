@@ -513,7 +513,7 @@ def test(browser, tmp, root):
             page.locator("#quiet0").fill("21:00")
             click("saveBudget")
             page.wait_for_selector("dialog", state="hidden")
-            assert "6.17%" in page.locator(".qmetrics").inner_text()
+            expect(page.locator(".qmetrics")).to_contain_text("6.17%")
             print(
                 "Quota windows, history, budget, thresholds and quiet period checked",
                 flush=True,
@@ -535,7 +535,8 @@ def test(browser, tmp, root):
         page.locator("#speed").check()
         click("savePrice")
         page.wait_for_selector("dialog", state="hidden")
-        assert "28.00" in page.locator(".valueBox").inner_text()
+        # The saved settings close the dialog before the new SQL report arrives.
+        expect(page.locator(".valueBox")).to_contain_text("28.00")
         route("overview")
         if not LIVE:
             with page.expect_download() as download:
