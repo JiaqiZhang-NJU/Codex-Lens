@@ -34,4 +34,13 @@ assert.ok(exportCSV(all,false).includes('C:/tmp'));
 assert.equal(safeCell('=bad'),'"\'=bad"');
 assert.equal(safeCell('a"b'),'"a""b"');
 console.log('Date ranges, changes, prices, aggregations and CSV verified.');
+const switched={...sample,provider:'custom',calls:[
+ [now,'gpt-test','high','default',100,10,0,50,5,'t1',0,'openai','fake1','plan','C:/before'],
+ [now+1,'deepseek-v4-flash','low','priority',100,10,0,50,1,'t2',0,'custom','fake2','api','C:/after']
+]};
+const mapped=rows({sessions:[switched],rates:prices},cfg).all;
+assert.deepEqual(mapped.map(x=>[x.provider,x.billing,x.project]),[['openai','plan','c:/before'],['custom','api','c:/after']]);
+assert.equal(group(mapped,'account').length,2);
+assert.ok(exportCSV(mapped,false).includes('FAKE1'));
+assert.ok(!exportCSV(mapped,true).includes('FAKE1'));
 

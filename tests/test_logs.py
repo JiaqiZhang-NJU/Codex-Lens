@@ -201,6 +201,74 @@ class LocalIndex(unittest.TestCase):
         self.assertEqual(ss[0]["calls"][1][1:4], ["test-2", "high", "priority"])
         self.assertEqual(ss[0]["calls"][0][1], "gpt-6.3-astra")
 
+    def test_provider_switch_and_pseudonymous_accounts(self):
+        limits = dict(
+            limit_id="codex",
+            plan_type="pro",
+            primary=dict(window_minutes=300, used_percent=18, resets_at=1798800000),
+        )
+        self.path.write_bytes(
+            meta("a", creator_account_id="account-never-on-disk")
+            + context()
+            + call(u, u, limits)
+            + event(
+                "event_msg",
+                dict(
+                    type="thread_settings_applied",
+                    thread_settings=dict(
+                        model_provider_id="custom",
+                        auth_mode="api_key",
+                        model="deepseek-v4-flash",
+                        service_tier="priority",
+                    ),
+                ),
+            )
+            + call(u, two)
+            + event(
+                "turn_context",
+                dict(
+                    account_id="second-account",
+                    model_provider="openai",
+                    model="gpt-6.3-astra",
+                    cwd="D:/p",
+                ),
+            )
+            + call(u, None, limits)
+        )
+        ss, q, _ = self.scan()
+        a, b, c = ss[0]["calls"]
+        self.assertEqual(
+            (a[11], a[13], b[11], b[13], b[3]),
+            ("openai", "plan", "custom", "api", "priority"),
+        )
+        self.assertEqual(c[14], "D:/p")
+        self.assertNotEqual(a[12], c[12])
+        self.assertNotIn("account-never-on-disk", str(self.db.files))
+        self.assertEqual(len(metrics.accounts(q, ss)), 2)
+        self.assertEqual([r[3] for r in q], [a[12], c[12]])
+
+    def test_unknown_and_missing(self):
+        self.path.write_bytes(meta("a") + context() + call(u, u) + call(None, None))
+        ss, _, st = self.scan()
+        self.assertEqual(ss[0]["calls"][0][13], "unknown")
+        self.assertEqual(st["missing"], 1)
+
+    def test_partial_copies_union_and_conflict(self):
+        base = meta("a") + context()
+        self.path.write_bytes(
+            base + call(u, u) + call(u, two, ts="2026-12-31T01:04:00Z")
+        )
+        (self.arc / "subset.jsonl").write_bytes(
+            base + call(u, u) + call(u, two, ts="2026-12-31T01:05:00Z")
+        )
+        (self.arc / "conflict.jsonl").write_bytes(base + call(two, two))
+        ss, _, st = self.scan()
+        self.assertEqual(len(ss[0]["calls"]), 3)
+        self.assertEqual(st["merged"], 1)
+        self.assertEqual(st["conflicts"], 1)
+        self.assertFalse(self.db.scan())
+        self.assertEqual(self.db.snapshot()[0], ss)
+
     def test_invalid_and_compressed_error(self):
         self.path.write_bytes(
             meta("a") + context() + call(usage(100, 200, 3, 2)) + call(u, u)

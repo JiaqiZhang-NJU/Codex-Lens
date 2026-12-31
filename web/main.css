@@ -239,4 +239,8 @@ dt{color:var(--muted)}dd{text-align:right;overflow-wrap:anywhere}
  th,td{font-size:12.5px}
 }
 @media(max-width:365px){.chartfoot b{font-size:10.5px}.distribution .ring strong{font-size:11px}}
+.rankbox .segment{flex-wrap:wrap;row-gap:8px}
+.rankbox .segment button{flex:none}
+.entries{row-gap:10px}
+@media(max-height:780px){.navgroup:not(:first-child){margin-top:17px}.navitem{min-height:40px}#sidefoot{padding-top:12px}}
 

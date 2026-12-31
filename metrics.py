@@ -62,7 +62,7 @@ def forecast(samples, sessions):
         return None
     samples = sorted(samples, key=lambda r: r[0])
     now, plan, windows, account = samples[-1]
-    report = {"time": now, "plan": plan, "windows": []}
+    report = {"time": now, "plan": plan, "account": account, "windows": []}
     for minutes, reset, used in windows:
         start = reset - minutes * 60000
         series = []
@@ -113,12 +113,22 @@ def forecast(samples, sessions):
                 c[4] + c[7]
                 for s in sessions
                 if s["kind"] != "review"
-                and s["provider"] in ("openai", "")
-                and s.get("_account", "") == account
                 for c in s["calls"]
+                if (c[11] if len(c) > 11 else s["provider"]) in ("openai", "")
+                and (c[12] if len(c) > 12 else s.get("_account", "")) == account
+                and (len(c) <= 13 or c[13] != "api")
                 if first < c[0] <= now and c[1].startswith("gpt-")
             )
             if seen:
                 win["tokens"] = round(seen * remain / delta)
         report["windows"].append(win)
     return report
+
+
+def accounts(samples, sessions):
+    groups = {}
+    for row in samples:
+        groups.setdefault(row[3], []).append(row)
+    return sorted(
+        [forecast(rows, sessions) for rows in groups.values()], key=lambda q: -q["time"]
+    )

@@ -12,6 +12,11 @@ dist/
 *.zip
 .pytest_cache/
 .ruff_cache/
+work/
+outputs/
+debug.log
+*.db.*
+*.bak
 .coverage
 
 # Machine-local settings, account data, session logs and exports

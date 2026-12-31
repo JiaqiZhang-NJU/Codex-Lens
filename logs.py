@@ -13,7 +13,7 @@ import zlib
 
 import zstandard
 
-VERSION = 2
+VERSION = 3
 KEYS = (
     "input_tokens",
     "cached_input_tokens",
@@ -59,6 +59,8 @@ def initial(name):
         source="main",
         provider="",
         account="",
+        auth="",
+        missing=0,
         model="",
         effort="",
         tier="",
@@ -79,6 +81,35 @@ def initial(name):
     )
 
 
+def identity(s, p):
+    """Capture only non-secret metadata. A provider alone is not proof of billing."""
+    provider = clean(p.get("model_provider_id") or p.get("model_provider"))
+    if provider and provider != s["provider"]:
+        s.update(provider=provider, auth="", account="")
+    for field in ("creator_account_id", "account_id"):
+        if field in p:
+            s["account"] = digest(clean(p[field]).encode())[:12] if p[field] else ""
+            break
+    if "auth_mode" in p or "auth_type" in p:
+        s["auth"] = (
+            clean(p.get("auth_mode") or p.get("auth_type")).lower().replace("_", "")
+        )
+
+
+def billing(s, limits):
+    if s["auth"] in ("apikey", "api-key", "api"):
+        return "api"
+    if s["provider"] == "openai" and (
+        s["auth"] in ("chatgpt", "chatgptauthtokens")
+        or (
+            limits.get("plan_type")
+            and limits.get("limit_id", "codex") in (None, "codex")
+        )
+    ):
+        return "plan"
+    return "unknown"
+
+
 def apply_record(s, r):
     p = r.get("payload") or {}
     typ = r["type"]
@@ -89,12 +120,7 @@ def apply_record(s, r):
         s["seen_meta"] = True
         s["sid"] = clean(p.get("id") or p.get("session_id") or s["sid"])
         s["project"] = project_path(p.get("cwd"))
-        s["provider"] = clean(p.get("model_provider"))
-        s["account"] = (
-            digest(clean(p["creator_account_id"]).encode())
-            if p.get("creator_account_id")
-            else ""
-        )
+        identity(s, p)
         s["fork"] = clean(p.get("forked_from_id"))
         src = p.get("source")
         sub = src.get("subagent") if isinstance(src, dict) else None
@@ -106,10 +132,11 @@ def apply_record(s, r):
             s["source"] = "agent"
         return
     if typ == "turn_context":
+        identity(s, p)
         s["model"] = clean(p.get("model") or s["model"])
         s["effort"] = clean(p.get("effort") or p.get("reasoning_effort"))
         s["turn"] = clean(p.get("turn_id"))
-        if not s["project"]:
+        if p.get("cwd"):
             s["project"] = project_path(p.get("cwd"))
         return
     if typ != "event_msg":
@@ -120,8 +147,7 @@ def apply_record(s, r):
         s["tier"] = clean(a.get("service_tier"))
         s["effort"] = clean(a.get("reasoning_effort") or s["effort"])
         s["model"] = clean(a.get("model") or s["model"])
-        if a.get("model_provider_id"):
-            s["provider"] = clean(a["model_provider_id"])
+        identity(s, a)
         return
     if event == "task_started":
         s["started"] = True
@@ -130,7 +156,9 @@ def apply_record(s, r):
     if event != "token_count":
         return
     ts = stamp(r["timestamp"])
+    identity(s, p)
     limits = p.get("rate_limits") or {}
+    mode = billing(s, limits)
     rate = None
     if (limits.get("limit_id") or "codex") == "codex":
         ws = []
@@ -146,13 +174,14 @@ def apply_record(s, r):
                     ws.append(
                         [int(w["window_minutes"]), int(w["resets_at"]) * 1000, used]
                     )
-        if ws:
-            rate = [ts, clean(limits.get("plan_type")), ws, None]
+        if ws and s["provider"] in ("openai", "") and mode != "api":
+            rate = [ts, clean(limits.get("plan_type")), ws, None, s["account"]]
             s["rates"].append(rate)
     info = p.get("info") or {}
     cum = capture_usage(info.get("total_token_usage"))
     last = capture_usage(info.get("last_token_usage"))
     if not cum and not last:
+        s["missing"] += 1
         return
     prev = s["last"]
     if rate and cum and last:
@@ -202,6 +231,10 @@ def apply_record(s, r):
             q,
             s["turn"],
             method,
+            s["provider"],
+            s["account"],
+            mode,
+            s["project"],
             sig,
         ]
     )
@@ -242,6 +275,7 @@ def parse_file(path, prev, stat):
                 break
             length = len(line)
             if not line.endswith(b"\n") and length == MAX_LINE:
+                prefix_before_long = line[:256]
                 while line and not line.endswith(b"\n"):
                     line = stream.readline(MAX_LINE)
                     length += len(line)
@@ -249,6 +283,8 @@ def parse_file(path, prev, stat):
                     break
                 s["offset"] += length
                 s["lines"] += 1
+                if b'"token_count"' in prefix_before_long:
+                    s["bad"] += 1
                 continue
             partial = not line.endswith(b"\n") and not packed
             # Codex appends newline-terminated JSON. A writer can be halfway through a line.
@@ -404,6 +440,7 @@ class Index:
                         "calls",
                         "rates",
                         "bad",
+                        "missing",
                         "repeats",
                         "skips",
                         "resets",
@@ -426,8 +463,8 @@ class Index:
             self.files,
             key=lambda p: (len(self.files[p]["calls"]), self.files[p]["mtime"]),
         )
-        # Prefer the most complete version when a session exists in more than one root.
-        chosen = {s["sid"]: (path, s) for path in paths if (s := self.files[path])}
+        # A second device may have only the suffix of an existing session.
+        chosen, merged, conflicts = merge_copies(self.files, paths)
         all_sigs = {sid: {c[-1] for c in s["calls"]} for sid, (_, s) in chosen.items()}
         stats = dict(
             files=self.count,
@@ -436,6 +473,10 @@ class Index:
             archived=sum("archived_sessions" in p.parts for p in paths),
             errors=self.errors,
             duplicates=len(paths) - len(chosen),
+            merged=merged,
+            conflicts=conflicts,
+            missing=0,
+            orphans=0,
             inherited=0,
             repeats=0,
             bad=0,
@@ -445,11 +486,13 @@ class Index:
         sessions = []
         samples = []
         for sid, (path, s) in chosen.items():
-            for k in ["bad", "resets", "repeats", "fallback"]:
+            for k in ["bad", "resets", "repeats", "fallback", "missing"]:
                 stats[k] += s[k]
             stats["inherited"] += s["skips"]
             ancestors = set()
             stack = [s["parent"], s["fork"]]
+            if any(a and a not in chosen for a in stack):
+                stats["orphans"] += 1
             while stack:
                 parent = stack.pop()
                 if (
@@ -482,9 +525,45 @@ class Index:
                         _account=s["account"],
                     )
                 )
-            if s["rates"] and s["provider"] in ("openai", ""):
-                for ts, plan, windows, signature in s["rates"]:
+            if s["rates"]:
+                for ts, plan, windows, signature, account in s["rates"]:
                     if signature and any(signature in all_sigs[a] for a in ancestors):
                         continue
-                    samples.append((ts, plan, windows, s["account"]))
+                    samples.append((ts, plan, windows, account))
         return sessions, samples, stats
+
+
+def merge_copies(files, paths):
+    """Prefer the most complete file on conflicts, append unique calls from other copies."""
+    chosen = {}
+    merged = conflicts = 0
+    for path in reversed(paths):
+        s = files[path]
+        sid = s["sid"]
+        if sid not in chosen:
+            chosen[sid] = (path, s)
+            continue
+        best, base = chosen[sid]
+        calls = list(base["calls"])
+        by_time = {(c[0], c[9], tuple(c[4:9])) for c in calls}
+        slots = {(c[0], c[9]): c for c in calls}
+        for c in s["calls"]:
+            key = c[0], c[9], tuple(c[4:9])
+            if key in by_time:
+                continue
+            peer = slots.get(key[:2])
+            if peer and c[9] and peer[1] == c[1]:
+                conflicts += 1
+                continue
+            merged += 1
+            calls.append(c)
+        rates = {json.dumps(r): r for r in s["rates"] + base["rates"]}
+        chosen[sid] = (
+            best,
+            dict(
+                base,
+                calls=sorted(calls, key=lambda c: c[0]),
+                rates=list(rates.values()),
+            ),
+        )
+    return chosen, merged, conflicts

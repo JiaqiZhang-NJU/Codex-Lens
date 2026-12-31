@@ -27,8 +27,9 @@ function fitTicks(){
 }
 window.addEventListener('resize',fitTicks);
 function toast(msg,ms=2500){
+ if(stopped)return;
  $('#toast').textContent=msg;$('#toast').classList.add('visible');
- clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('visible'),ms)
+ clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast')?.classList.remove('visible'),ms)
 }
 async function request(path,post){
  const r=await fetch(path,post!==undefined?{method:'POST',headers:{'X-Lens':'1','Content-Type':'application/json'},body:JSON.stringify(post)}:{});
@@ -45,6 +46,7 @@ function showTip(el,x,y){
  tip.style.top=Math.max(5,py+tip.offsetHeight+25>innerHeight?py-tip.offsetHeight-12:py+16)+'px'
 }
 function route(){
+ if(stopped)return;
  const h=location.hash.slice(1);
  v.route=Object.hasOwn(names,h)?h:'overview';
  v.sort=v.route==='sessions'?'end':v.route==='costs'?'cost':'total';
@@ -109,12 +111,14 @@ async function sync(){
  busy=true;
  try{
   const p=await request('pulse');
+  if(stopped)return;
   off=false;status(p);
   if(dlg.open){pending=true;return}
   const pref=JSON.stringify(p.settings)!==JSON.stringify(v.cfg);
   if(pref){v.cfg=p.settings;paintTheme()}
   if(p.rev&&p.rev!==revision){
    const data=await request('data');
+   if(stopped)return;
    if(dlg.open){pending=true;return}
    v.data=data;setup();render();revision=p.rev;status(p)
   }else if(v.data&&(pref||lastDay!==day(Date.now())||Date.now()-v.now>60000)){
@@ -122,6 +126,7 @@ async function sync(){
    render()
   }
  }catch(e){
+  if(stopped)return;
   if(!off)console.error(e);
   off=true;
   $('#live').textContent='连接中断';
@@ -199,7 +204,7 @@ async function handle(btn){
   await request(a==='refresh'?'scan':'rebuild',{});scanTimer=setTimeout(sync,500);return;
  case 'exit':return open(modal('停止本地服务','<p>所有面板将断开连接。已保存的设置和本地索引会保留。</p>',act('close','取消')+act('stop','确认停止','btn warn')));
  case 'stop':
-  await request('exit',{});stopped=true;close();
+  await request('exit',{});stopped=true;clearTimeout(toastTimer);clearTimeout(scanTimer);close();
   document.body.innerHTML='<div class="loading"><img src="logo.svg" alt=""><h2>本地服务已停止</h2><p>可以关闭此标签页。再次使用时，请重新打开 Codex Lens。</p></div>';
   return;
  case 'range':return open(picker(v));
@@ -263,6 +268,7 @@ document.addEventListener('click',e=>{
 document.addEventListener('change',e=>{
  const k=e.target.dataset.sel;
  if(!k||dlg.open)return;
+ if(k==='quotaAccount'){v.filters.account=e.target.value;resetList();render();return}
  if(k==='metric')v.exclude=[];
  if(k==='sort')v.page=1;
  v[k]=e.target.value;render()

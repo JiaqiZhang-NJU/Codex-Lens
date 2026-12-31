@@ -1,9 +1,9 @@
-import {day,span,within,group,compare,sum,buckets,DAY,HOUR,floor} from './calc.js';
+import {accountLabel,billLabels,day,span,within,group,compare,sum,buckets,DAY,HOUR,floor} from './calc.js';
 import {colors,esc,icon,act,ib,dot,empty,segment,select,spark,ring,label,metrics,parts,bars,linePlot,table,pagination,role,tierName,time,duration,windowName,money,num,pct,short} from './widgets.js';
 
-const names={overview:'用量概览',reports:'用量报表',projects:'项目分析',models:'模型分析',sessions:'会话明细',quota:'额度预测',costs:'费用分析',settings:'数据与设置'};
+const names={overview:'用量概览',reports:'用量报表',projects:'项目分析',models:'模型分析',sessions:'会话明细',quota:'额度预测',costs:'费用分析',quality:'数据质量',settings:'数据与设置'};
 const ranges={today:'今天',yesterday:'昨天',week:'本周',month:'本月','7':'近 7 天','14':'近 14 天','30':'近 30 天','90':'近 90 天',all:'全部历史',custom:'自定义'};
-const blankFilters=()=>({project:'',model:'',effort:'',kind:'',tier:'',provider:''});
+const blankFilters=()=>({project:'',model:'',effort:'',kind:'',tier:'',provider:'',account:'',billing:''});
 const initial=()=>({route:'overview',preset:'14',custom:[],filters:blankFilters(),metric:'token',unit:'day',page:1,search:'',sort:'total',tab:'project',group:'model',exclude:[],sessionMode:'root',selected:'',dialogPage:1,mode:'active'});
 function human(x){return x.replace(/^gpt-/i,'GPT-').replace(/-(astra|luna|terra|sol)$/i,(_,v)=>' '+v[0].toUpperCase()+v.slice(1)).replace('codex-auto-review','自动审批').replace('deepseek-v4-flash','DeepSeek V4 Flash')}
 function build(v){
@@ -15,6 +15,7 @@ function build(v){
  v.a=a;v.b=b;v.summary=sum(v.current);
  if(v.unit==='hour'&&b-a>32*DAY)v.unit='day';
  v.bins=buckets(v.current,a,b,v.unit);
+ v.quota=v.filters.account?v.data.quotas.find(q=>(q.account||'anonymous')===v.filters.account):v.data.quotas[0];
  v.modelGroups=group(v.current,'model');
 }
 function projectName(v,key){
@@ -31,9 +32,9 @@ function header(v){
  const k=v.route;
  const active=k==='overview'?'overview':k;
  const link=r=>`<a class="navitem ${active===r?'on':''}" href="#${r}" ${active===r?'aria-current="page"':''}>${icon(r,19)}${names[r]}</a>`;
- const nav=`<div class="navgroup">数据分析</div>${['overview','reports','projects','models','sessions'].map(link).join('')}<div class="navgroup">订阅与费用</div>${['quota','costs'].map(link).join('')}`;
+ const nav=`<div class="navgroup">数据分析</div>${['overview','reports','projects','models','sessions'].map(link).join('')}<div class="navgroup">订阅与费用</div>${['quota','costs','quality'].map(link).join('')}`;
  const foot=`${link('settings')}<div class="footnote">${icon('monitor',17)}<div>本地运行<small>仅此设备可访问</small></div></div>`;
- const actions=`${ib('theme',v.cfg.theme==='dark'?'sun':'moon',v.cfg.theme==='dark'?'浅色模式':'深色模式')}${ib('refresh','refresh','立即扫描')}${k==='settings'||k==='quota'?'':act('export',icon('export',16)+'导出明细','btn primary','',v.current.length?'':'disabled')}`;
+ const actions=`${ib('theme',v.cfg.theme==='dark'?'sun':'moon',v.cfg.theme==='dark'?'浅色模式':'深色模式')}${ib('refresh','refresh','立即扫描')}${k==='quality'||k==='settings'||k==='quota'?'':act('export',icon('export',16)+'导出明细','btn primary','',v.current.length?'':'disabled')}`;
  return {nav,foot,actions}
 }
 function formatCost(x){
@@ -46,17 +47,17 @@ function compareCards(v){
   const trend=delta===null?'<small>上期无记录</small>':`<span class="${delta>0?'rise':delta<0?'fall':''}">${delta>0?'↑':delta<0?'↓':''} ${Math.abs(delta).toFixed(1)}%</span> <small>${prev[i]}</small>`;
   return act('period',`<div class="kicker"><span class="tileicon">${icon(['activity','chart','calendar'][i],16)}</span>${txt[i]} Token</div><div class="big">${num(x.total)}</div><div class="change">${trend}</div>${spark(points,'sp'+i,colors[[0,1,3][i]])}`,'card kpi k'+i,['today','week','month'][i],`data-tip="period" data-text="${txt[i]} ${num(x.total)} Token · 上期同期 ${num(y.total)} Token | ${num(x.n)} 条调用记录 · 点击查看该时段"`)
  });
- const q=v.data.quota,w=q?.windows?.find(w=>w.minutes===10080)||q?.windows?.[0];
+ const q=v.quota,w=q?.windows?.find(w=>w.minutes===10080)||q?.windows?.[0];
  const live=w&&w.reset>v.now;
  const r=live?+(100-w.used).toFixed(2):0;
- const when=live?`<small>${time(w.reset)} 重置</small>`:`<small>${w?'等待新的用量快照':'日志暂无额度快照'}</small>`;
- pieces.push(act('goto',`<div class="kicker"><span class="tileicon">${icon('quota',16)}</span>${w?windowName(w.minutes)+'额度剩余':'剩余额度'}${icon('right',14)}</div><div class="big">${live?r+'%':'—'}</div><div class="change">${when}</div><div class="gauge"><svg viewBox="0 0 60 60" fill="none" stroke-width="6"><circle cx="30" cy="30" r="25" stroke="var(--track)"/><circle cx="30" cy="30" r="25" stroke="var(--orange)" stroke-linecap="round" pathLength="100" stroke-dasharray="${r} 100" transform="rotate(-90 30 30)" opacity="${r?1:0}"/></svg></div>`,'card kpi k3','quota',`title="账号级快照，独立于筛选 · ${time(q?.time,true)}"`));
+ const when=live&&v.now-q.time>6*HOUR?'<small>旧快照 · 点击查看</small>':live?`<small>${time(w.reset)} 重置</small>`:`<small>${w?'等待新的用量快照':'日志暂无额度快照'}</small>`;
+ pieces.push(act('goto',`<div class="kicker"><span class="tileicon">${icon('quota',16)}</span>${w?windowName(w.minutes)+'额度剩余':'剩余额度'}${icon('right',14)}</div><div class="big">${live?r+'%':'—'}</div><div class="change">${when}</div><div class="gauge"><svg viewBox="0 0 60 60" fill="none" stroke-width="6"><circle cx="30" cy="30" r="25" stroke="var(--track)"/><circle cx="30" cy="30" r="25" stroke="var(--orange)" stroke-linecap="round" pathLength="100" stroke-dasharray="${r} 100" transform="rotate(-90 30 30)" opacity="${r?1:0}"/></svg></div>`,'card kpi k3','quota',`title="${accountLabel(q?.account)} · 额度快照 · ${time(q?.time,true)}"`));
  return `<div class="cards">${pieces.join('')}</div>`
 }
 function filters(v){
  const active=Object.values(v.filters).filter(Boolean).length;
- const labels={project:'项目',model:'模型',kind:'来源',tier:'档位',effort:'推理强度',provider:'提供方'};
- const chips=Object.entries(v.filters).filter(([,x])=>x).map(([k,x])=>act('clear',esc(k==='project'?projectName(v,x):k==='kind'?role[x]:k==='tier'?tierName[x]||x:k==='model'?human(x):x)+icon('close',13),'chip',k,`aria-label="移除${labels[k]}筛选"`)).join('');
+ const labels={project:'项目',model:'模型',kind:'来源',tier:'档位',effort:'推理强度',provider:'提供方',account:'账号',billing:'计费来源'};
+ const chips=Object.entries(v.filters).filter(([,x])=>x).map(([k,x])=>act('clear',esc(bucketName(v,k,x))+icon('close',13),'chip',k,`aria-label="移除${labels[k]}筛选"`)).join('');
  const period=`${icon('calendar',16)}<span>${ranges[v.preset]}</span><i></i>${day(v.a)} <em>至</em> ${day(v.b-1)} ${icon('down',15)}`;
  return `<div class="filterline"><div class="row wrap">${act('range',period,'btn date')}${act('filter',icon('filter',16)+'筛选'+(active?' ('+active+')':''),active?'btn chosen':'btn')}${chips}${active?act('clear','重置','link','all'):''}</div><small class="timezone">${icon('clock',14)} ${esc(Intl.DateTimeFormat().resolvedOptions().timeZone)} · 本地时间</small></div>`
 }
@@ -85,6 +86,8 @@ function distribution(v){
  return `<section class="card distribution"><div class="head"><h2>模型分布</h2><a class="link" href="#models">全部模型 ${icon('right',14)}</a></div>${total?`<div class="donut">${ring(top.map(x=>x.total),short(total),'总 Token')}</div><div class="shares">${list}</div>`:empty()}</section>`
 }
 function bucketName(v,key,k){
+ if(key==='account')return accountLabel(k==='anonymous'?'':k);
+ if(key==='billing')return billLabels[k]||'未知来源';
  if(key==='project')return projectName(v,k);
  if(key==='model')return human(k);
  if(key==='kind')return role[k];
@@ -123,7 +126,7 @@ function reports(v){
 function browse(v,key,compact=false){
  const summary=v.summary;
  const isSess=['id','root'].includes(key);
- const labels={model:'模型',project:'项目',id:'会话',root:'主会话组',effort:'推理强度',kind:'会话来源',tier:'服务档位',provider:'提供方'};
+ const labels={model:'模型',project:'项目',id:'会话',root:'主会话组',effort:'推理强度',kind:'会话来源',tier:'服务档位',provider:'提供方',account:'账号',billing:'计费来源'};
  const list=group(v.current,key,compact?(isSess?'end':'total'):v.sort).filter(x=>compact||matches(v,key,x));
  const per=compact?5:15;
  const page=compact?1:Math.min(v.page,Math.max(1,Math.ceil(list.length/per)));
@@ -147,15 +150,36 @@ function ranking(v){
 }
 function listing(v){
  const p=v.route,key=p==='models'?v.group:p==='sessions'?v.sessionMode:'project';
- const controls=p==='models'?segment('groupBy',{model:'按模型',effort:'推理强度',tier:'服务档位',provider:'提供方'},key):p==='sessions'?segment('sessionMode',{root:'合并子会话',id:'独立会话'},key):'<h2>项目用量</h2>';
+ const controls=p==='models'?segment('groupBy',{model:'按模型',effort:'推理强度',tier:'服务档位',provider:'提供方',account:'账号',billing:'计费来源'},key):p==='sessions'?segment('sessionMode',{root:'合并子会话',id:'独立会话'},key):'<h2>项目用量</h2>';
  return `<section class="card rankbox"><div class="head">${controls}<div class="row wrap"><label class="search">${icon('search',16)}<input type="search" id="search" placeholder="搜索名称或模型" aria-label="搜索名称或模型" value="${esc(v.search)}"></label>${select('sort',{total:'Token 从高到低',cost:'费用从高到低',n:'调用最多',end:'最近使用',q:'推理最多'},v.sort,'排序')}</div></div><div id="results">${browse(v,key)}</div></section>`
 }
 
+
+function qualityView(v){
+ const st=v.data.stats, unknown=v.current.filter(c=>!c.price), models=group(unknown,'model');
+ const issues=[['无用量字段',st.missing],['异常记录',st.bad],['缺失父日志',st.orphans],['冲突待核对',st.conflicts],['累计差分补录',st.fallback],['读取失败文件',Object.keys(st.errors).length]];
+ const mode=group(v.current,'billing');
+ const cells=(items)=>`<div class="facts">${items.map(([label,n])=>`<div><span>${label}</span><b>${num(n)}</b></div>`).join('')}</div>`;
+ return filters(v)+`<section class="card prose"><div class="head"><h2>计费来源</h2><small>共 ${num(v.current.length)} 条调用 · 可按账号筛选</small></div>${mode.length?table(['来源','记录','总 Token','缓存命中率','API 等值'],mode.map(x=>`<tr><td>${act('group',billLabels[x.key],'link',x.key,'data-key="billing"')}</td><td>${num(x.n)}</td><td>${num(x.total)}</td><td>${pct(x.c,x.i)}</td><td>${formatCost(x)}</td></tr>`),'details'):empty()}
+ <p>订阅依据 OpenAI 会话的 ChatGPT 登录标识或当次套餐快照识别。只有日志明确标注 API 认证的调用才归为 API，缺少依据时保留未知。账号以本机代号区分，无法区分同一账号下的不同使用者。</p></section>
+ <section class="card prose"><div class="head"><h2>未计价模型</h2>${act('pricing','编辑单价','btn')}</div>
+ ${models.length?table(['模型','调用记录','总 Token'],models.map(x=>`<tr><td>${act('model',esc(x.key),'link',x.key)}</td><td>${num(x.n)}</td><td>${num(x.total)}</td></tr>`),'details'):'<p>当前区间没有未计价的调用。</p>'}</section>
+ <section class="card prose"><div class="head"><h2>日志完整性</h2><small>全部数据源 · 与筛选无关</small></div>
+ ${cells(issues)}<p>无用量字段可能是单独上报的额度快照，不等于一次漏记。缺少父会话时无法完整核对继承历史。调用时间、轮次及模型相同但数值冲突时优先保留记录较完整的副本。</p>
+ <h3>去重与合并</h3>${cells([['重复累计快照',st.repeats],['排除继承记录',st.inherited],['累计重置',st.resets],['重复文件',st.duplicates],['从副本补充调用',st.merged],['已读文件',st.loaded]])}
+ ${act('goto','查看数据源与重建索引','link','settings')}</section>`
+}
+function quotaSelect(v){
+ const opts=Object.fromEntries([['','最近活跃账号'],...v.data.quotas.map(q=>[q.account||'anonymous',accountLabel(q.account)])]);
+ if(v.filters.account&&!(v.filters.account in opts))opts[v.filters.account]='所选账号无额度记录';
+ return `<div class="row">${select('quotaAccount',opts,v.filters.account,'额度账号')}<small>与账号筛选同步</small></div>`
+}
+
 function quotaView(v){
- const q=v.data.quota;
- if(!q)return `<section class="card">${empty('没有可用的 Codex 额度快照')}<p>使用 Codex 订阅账号完成一次会话后，若日志返回额度信息，这里会自动更新。</p></section>`;
+ const q=v.quota;
+ if(!q)return quotaSelect(v)+`<section class="card">${empty('没有可用的 Codex 额度快照')}<p>使用 Codex 订阅账号完成一次会话后，若日志返回额度信息，这里会自动更新。</p></section>`;
  const age=v.now-q.time,stale=age>6*HOUR;
- return `<div class="filterline"><span class="muted">最近账号快照 · ${time(q.time,true)} ${stale?'（已超过 6 小时）':''}</span><span class="pill">${esc(q.plan||'Codex')} · 不受页面筛选影响</span></div>`+q.windows.map((w,i)=>{
+ return quotaSelect(v)+`<div class="filterline"><span class="muted">${accountLabel(q.account)} · 额度快照 · ${time(q.time,true)} ${stale?'（已超过 6 小时）':''}</span><span class="pill">${esc(q.plan||'Codex')} · 不受日期和项目影响</span></div>`+q.windows.map((w,i)=>{
   const valid=v.now<w.reset,left=100-w.used,forecast=valid&&w.slope&&w.end>v.now&&!stale;
   const estimate=!valid?'等待新快照':!left?'额度已用完':stale?'快照过旧':!w.slope?'样本不足':w.end<=v.now?'预测已过期':w.end>=w.reset?'预计可用至重置':time(w.end)+' 耗尽';
   const rows=[['预计耗尽时间',estimate],['平均消耗速度',w.slope?w.slope.toFixed(2)+' 个百分点 / 小时':'—'],['按当前用法可再处理',forecast&&w.tokens?'约 '+short(w.tokens)+' Token':'—'],['重置时间',time(w.reset,true)]];
@@ -170,14 +194,14 @@ function quotaView(v){
  <p>剩余 Token 按同时段本机 GPT 主会话和子智能体 Token 与额度变化的比例估算，不包含自动审批。模型、缓存和其他设备的使用都会影响结果。若预计在重置前用不完，Token 数只表示理论容量。快照超过 6 小时不再外推。</p></section>`
 }
 function costView(v){
- const x=v.summary,m=sum(within(v.base,floor(v.now,'month'),v.now+1));
+ const x=v.summary,m=sum(within(v.base,floor(v.now,'month'),v.now+1).filter(c=>c.provider==='openai'&&c.billing==='plan'&&c.kind!=='review'));
  const sub=v.cfg.monthly,rate=x.n?pct(x.n-x.missing,x.n):'—';
- const data=[['所选区间 API 等值',formatCost(x)],['计价覆盖率',rate],['未计价 Token',num(x.unknown)],['本月 API 等值',formatCost(m)]];
+ const data=[['所选区间 API 等值',formatCost(x)],['计价覆盖率',rate],['未计价 Token',num(x.unknown)],['本月订阅等值',formatCost(m)]];
  const units=['普通输入','缓存命中','输出','缓存写入'],pay=parts(x,'cost');
  const breakdown=units.map((label,i)=>`<div class="share">${dot(i)}<span>${label}</span><b>${money(pay[i])}</b><small>${pct(pay[i],x.cost)}</small></div>`).join('');
  return `<div class="card statline">${data.map(([k,val])=>`<div><small>${k}</small><strong>${val}</strong></div>`).join('')}</div>
  <div class="charts">${trend(v)}<section class="card distribution"><div class="head"><h2>费用构成</h2><small>USD</small></div><div class="donut">${ring(pay,money(x.cost),'已计价部分')}</div><div class="shares">${breakdown}</div></section></div>
- <section class="card valueBox"><div><h2>订阅价值对比</h2><p>${sub?`本月已计价调用按 API 估算为 <b>${money(m.cost)}</b>，约为你填写的月费 ${money(sub)} 的 <b>${(m.cost/sub).toFixed(2)} 倍</b>。`:'填写每月实际支付的订阅费，即可与本月已计价的 API 等值比较。'}</p><small>按本自然月和当前筛选维度计算，忽略上方日期。含其他提供方时建议先筛选 openai。金额仅为等值模拟。</small></div>${act('pricing',icon('settings',16)+'设置单价与月费','btn')}</section>
+ <section class="card valueBox"><div><h2>订阅价值对比</h2><p>${!m.n||m.n===m.missing?'本月没有可计价的订阅调用，暂不计算月费倍数。':sub?`本月已计价订阅调用按 API 估算为 <b>${money(m.cost)}</b>，约为你填写的月费 ${money(sub)} 的 <b>${(m.cost/sub).toFixed(2)} 倍</b>。`:'填写每月实际支付的订阅费，即可与本月已计价的 API 等值比较。'}</p><small>按本自然月和当前筛选维度计算，忽略上方日期。仅含识别到的 OpenAI 订阅调用，排除自动审批、API 及来源不明的记录。金额仅供参考。</small></div>${act('pricing',icon('settings',16)+'设置单价与月费','btn')}</section>
  <section class="card rankbox"><div class="head"><h2>各模型费用</h2><small>${num(x.missing)} 条记录未计价</small></div>${browse({...v,sort:'cost'},'model')}</section>
  ${priceNote(v)}`
 }
@@ -197,10 +221,11 @@ function settingsView(v){
  <div class="preference"><div>API 等值与订阅月费<small>按模型自定义价格、缓存时长与速度档位。</small></div>${act('pricing','编辑价格','btn')}</div>
  <div class="preference"><div>停止本地服务<small>关闭所有面板约 4 分钟后自动停止，也可立即停止。</small></div>${act('exit',icon('power',15)+'停止','btn warn')}</div></section>
  <section class="card prose"><h2>如何读数</h2><p>总 Token = 输入 + 输出。缓存命中、缓存写入属于输入，推理属于输出。命中率 = 缓存命中输入 ÷ 全部输入。环比按上一自然周期同一时刻计算，周一为每周起点。概览卡片跟随维度筛选，日期只控制下方图表和明细。</p>
- <p>每个去重后的用量事件记为一条调用。排除累计快照重复和可核对的分支继承记录。优先采用单次用量，缺失时才从累计值推算。项目以工作目录归类。日志缺失、旧版格式和未留存的云端任务都可能造成差异。</p></section>${priceNote(v)}<small>Codex Lens 1.0　·　<a href="NOTICE.txt" target="_blank" rel="noopener" class="link">第三方许可</a></small>`
+ <p>每个去重后的用量事件记为一条调用。排除累计快照重复和可核对的分支继承记录。优先采用单次用量，缺失时才从累计值推算。项目以工作目录归类。日志缺失、旧版格式和未留存的云端任务都可能造成差异。</p></section>${priceNote(v)}<small>Codex Lens ${esc(v.data.version)}　·　<a href="NOTICE.txt" target="_blank" rel="noopener" class="link">第三方许可</a></small>`
 }
 function view(v){
  if(v.route==='settings')return settingsView(v);
+ if(v.route==='quality')return qualityView(v);
  if(v.route==='quota')return quotaView(v);
  if(!v.all.length)return `<section class="card">${empty('还没有可统计的用量记录')}<p>请确认数据源目录中存在 Codex 会话日志。新记录写入后会自动显示。</p><a class="link" href="#settings">检查数据源 ${icon('arrow')}</a></section>`;
  if(v.route==='overview')return compareCards(v)+filters(v)+`<div class="charts">${trend(v)}${distribution(v)}</div>`+ranking(v);
@@ -220,13 +245,13 @@ function picker(v){
  act('close','取消')+act('dates','应用区间','btn primary'))
 }
 function filterDialog(v){
- const items=[['project','项目'],['model','模型'],['effort','推理强度'],['kind','来源'],['tier','服务档位'],['provider','提供方']];
+ const items=[['project','项目'],['model','模型'],['effort','推理强度'],['kind','来源'],['tier','服务档位'],['provider','提供方'],['account','账号'],['billing','计费来源']];
  const forms=items.map(([key,label])=>{
   const options=group(v.all,key).map(x=>[x.key,bucketName(v,key,x.key)]);
   const list=Object.fromEntries([['','全部'+label],...options]);
   return `<div class="entry"><span>${label}</span>${key==='project'?`<input id="findProject" type="search" placeholder="按名称筛选项目列表" aria-label="按名称筛选项目列表">`:''}${select(key,list,v.filters[key],label)}</div>`
  }).join('');
- return modal('筛选用量',`<div class="entries">${forms}</div><small>维度同时应用于各分析页面。额度预测始终使用账号快照。</small>`,act('clear','重置筛选','btn','all')+act('apply','应用筛选','btn primary'))
+ return modal('筛选用量',`<div class="entries">${forms}</div><small>维度同时应用于各分析页面。额度预测只跟随账号筛选。</small>`,act('clear','重置筛选','btn','all')+act('apply','应用筛选','btn primary'))
 }
 function priceDialog(v){
  const names=[...new Set([...v.all.map(c=>c.model),...Object.keys(v.rates)])].sort();
@@ -245,7 +270,7 @@ function detail(v){
 }
 function one(v,i){
  const c=v.detail.items[i],s=c.s;
- const list=[['调用时间',time(c.t,true)],['会话',sessionName(v,c.id)],['会话 ID',c.id],['父会话',s.parent||s.fork||'—'],['轮次 ID',c.turn||'—'],['项目',v.cfg.hideNames?projectName(v,c.project):c.path],['角色',role[c.kind]+(s.archive?' · 已归档':'')],['模型',c.model],['推理强度',c.effort],['服务档位',c.tier],['输入',num(c.i)],['其中缓存命中',num(c.c)],['其中缓存写入',num(c.w)],['未命中输入',num(c.i-c.c)],['输出',num(c.o)],['其中推理',num(c.q)],['总 Token',num(c.total)],['API 等值',c.price?money(c.price.total,6)+(c.price.long?' · 长上下文':''):'未计价'],['用量来源',c.derived?'累计差分':'单次用量']];
+ const list=[['调用时间',time(c.t,true)],['会话',sessionName(v,c.id)],['会话 ID',c.id],['父会话',s.parent||s.fork||'—'],['轮次 ID',c.turn||'—'],['项目',v.cfg.hideNames?projectName(v,c.project):c.path],['角色',role[c.kind]+(s.archive?' · 已归档':'')],['账号',bucketName(v,'account',c.account)],['计费来源',billLabels[c.billing]],['提供方',c.provider],['模型',c.model],['推理强度',c.effort],['服务档位',c.tier],['输入',num(c.i)],['其中缓存命中',num(c.c)],['其中缓存写入',num(c.w)],['未命中输入',num(c.i-c.c)],['输出',num(c.o)],['其中推理',num(c.q)],['总 Token',num(c.total)],['API 等值',c.price?money(c.price.total,6)+(c.price.long?' · 长上下文':''):'未计价'],['用量来源',c.derived?'累计差分':'单次用量']];
  return modal('调用详情',`<dl>${list.map(([k,x])=>`<dt>${k}</dt><dd>${esc(x)}</dd>`).join('')}</dl>`,act('back',icon('left',15)+'返回列表'))
 }
 function tooltip(v,el){

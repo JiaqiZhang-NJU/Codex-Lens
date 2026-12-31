@@ -137,7 +137,11 @@ def fixture(root):
                     NOW - timedelta(days=15),
                     "session_meta",
                     dict(
-                        id=sid, model_provider="openai", cwd="C:/demo/" + name, **parent
+                        id=sid,
+                        model_provider="openai",
+                        creator_account_id="demo-account",
+                        cwd="C:/demo/" + name,
+                        **parent,
                     ),
                 )
             )
@@ -421,10 +425,20 @@ def test(browser, tmp, root):
         click("sessionMode", "[data-value=id]")
         page.locator("[data-sel=sort]").select_option("q")
         route("models")
-        for key in ["effort", "tier", "provider", "model"]:
+        for key in ["effort", "tier", "provider", "billing", "account", "model"]:
             click("groupBy", f"[data-value={key}]")
             assert page.locator(".record").count()
+        route("quality")
+        page.wait_for_selector("text=日志完整性")
+        assert page.locator("text=未计价模型").first.is_visible()
+        if not LIVE:
+            save(page, "quality")
         route("quota")
+        if not LIVE:
+            page.locator("[data-sel=quotaAccount]").select_option(index=1)
+            assert page.locator(".qmetrics").count() == 1
+            page.locator("[data-sel=quotaAccount]").select_option(index=0)
+            save(page, "quota")
         assert page.locator(".qmetrics").count() >= 1
         page.locator("details summary").first.click()
         assert page.locator(".samples").first.is_visible()
@@ -481,6 +495,7 @@ def test(browser, tmp, root):
         click("exit")
         click("stop")
         p.wait(timeout=20)
+        page.wait_for_timeout(2750)
         p, url = start(tmp, root)
         origins.add(urllib.parse.urlsplit(url).netloc)
         page.goto(url)

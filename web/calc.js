@@ -42,6 +42,8 @@ export function charge(c,rates,cfg){
  const parts=[base*input*(c.i-c.c-c.w),base*read*c.c,base*input*c.w*(cfg.write12?2.5:1.25),output*c.o*(long?1.5:1)*factor/1e6];
  return {parts,total:parts.reduce((a,b)=>a+b,0),long,factor}
 }
+export const billLabels={plan:'订阅',api:'API',unknown:'未知来源'};
+export const accountLabel=id=>id?'账号 '+id.slice(0,8).toUpperCase():'未知账号';
 export function rows(data,cfg){
  const rates={...data.rates,...cfg.rates},all=[];
  const byID=new Map(data.sessions.map(s=>[s.id,s]));
@@ -49,11 +51,12 @@ export function rows(data,cfg){
  for(const s of data.sessions){
   let root=s,depth=0;
   while(byID.has(root.parent)&&depth++<32)root=byID.get(root.parent);
-  const path=s.path||root.path||'未记录项目';
+  for(const [t,model,effort,tier,i,c,w,o,q,turn,derived,source,account,billing,cwd] of s.calls){
+  const path=cwd||s.path||root.path||'未记录项目';
   const project=/^[a-z]:\//i.test(path)?path.toLowerCase():path;
   ids.set(project,path);
-  for(const [t,model,effort,tier,i,c,w,o,q,turn,derived] of s.calls){
-   const row={s,t,model,effort,tier,i,c,w,o,q,turn,derived,project,path,kind:s.kind,provider:s.provider||'未知',id:s.id,root:root.id,total:i+o};
+
+   const row={s,t,model,effort,tier,i,c,w,o,q,turn,derived,project,path,kind:s.kind,provider:(source??s.provider)||'未知',account:account||'anonymous',billing:billing||'unknown',id:s.id,root:root.id,total:i+o};
    row.price=charge(row,rates,cfg); all.push(row)
   }
  }
@@ -108,8 +111,8 @@ export function safeCell(v){
  return '"'+s.replaceAll('"','""')+'"'
 }
 export function exportCSV(all,privateMode){
- const lines=[['本地时间','项目目录','会话 ID','父会话 ID','轮次 ID','角色','提供方','模型','推理强度','服务档位','输入','缓存命中','缓存写入','未命中输入(含写入)','输出','其中推理','总 Token','API 等值 USD','记录来源']];
- for(const c of all)lines.push([new Date(c.t).toLocaleString('sv-SE',{hour12:false}),privateMode?'':c.path,c.id,c.s.parent,c.turn,c.kind,c.provider,c.model,c.effort,c.tier,c.i,c.c,c.w,c.i-c.c,c.o,c.q,c.total,c.price?c.price.total.toFixed(8):'',c.derived?'累计差分':'单次用量']);
+ const lines=[['本地时间','项目目录','会话 ID','父会话 ID','轮次 ID','角色','提供方','模型','推理强度','服务档位','输入','缓存命中','缓存写入','未命中输入(含写入)','输出','其中推理','总 Token','API 等值 USD','记录来源','账号代号','计费来源']];
+ for(const c of all)lines.push([new Date(c.t).toLocaleString('sv-SE',{hour12:false}),privateMode?'':c.path,c.id,c.s.parent,c.turn,c.kind,c.provider,c.model,c.effort,c.tier,c.i,c.c,c.w,c.i-c.c,c.o,c.q,c.total,c.price?c.price.total.toFixed(8):'',c.derived?'累计差分':'单次用量',privateMode?'':accountLabel(c.account==='anonymous'?'':c.account),billLabels[c.billing]]);
  return '\ufeff'+lines.map(l=>l.map(safeCell).join(',')).join('\r\n')
 }
 

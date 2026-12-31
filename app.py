@@ -108,13 +108,15 @@ class Monitor:
                         break
                     if changed or not self.revision or self.error:
                         sessions, samples, stats = idx.snapshot()
-                        quota = metrics.forecast(samples, sessions)
+                        quotas = metrics.accounts(samples, sessions)
                         for s in sessions:
                             s.pop("_account", None)
                         payload = dict(
                             sessions=sessions,
                             stats=stats,
-                            quota=quota,
+                            quotas=quotas,
+                            quota=quotas[0] if quotas else None,
+                            version="1.1.0",
                             rates=metrics.RATES,
                             roots=[str(p) for p in self.roots],
                             folder=str(self.folder),
