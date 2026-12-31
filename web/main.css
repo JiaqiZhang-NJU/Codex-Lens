@@ -245,7 +245,7 @@ dt{color:var(--muted)}dd{text-align:right;overflow-wrap:anywhere}
 @media(max-height:780px){.navgroup:not(:first-child){margin-top:17px}.navitem{min-height:40px}#sidefoot{padding-top:12px}}
 
 
-.quotaForm>label{display:grid;gap:6px;margin:14px 0}
+.quotaForm>label {display:grid;gap:6px;margin:14px 0}
 .quotaForm h3:not(:first-child),.insights>h3{margin:22px 0 10px}
 .quotaForm input:not([type=checkbox]){width:100%;min-width:0}
 .quotaForm p,.quotaPanel p.muted{font-size:13px;color:var(--muted);line-height:1.75;margin:16px 0 0}
@@ -268,3 +268,5 @@ dt{color:var(--muted)}dd{text-align:right;overflow-wrap:anywhere}
 @media(max-width:880px){.paceGrid{grid-template-columns:repeat(3,minmax(0,1fr))}.insightGrid{grid-template-columns:minmax(0,1fr);gap:20px}}
 @media(max-width:640px){.paceGrid{gap:14px}.paceGrid b{font-size:16px}.paceGrid small,.qmetrics small{font-size:11px}.quotaMain{justify-content:space-around}.quotaPanel .qmetrics>div>small:last-child{display:none}.quotaPanel .head{gap:9px}.rankLine{gap:5px}}
 @media(max-width:380px){.paceGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+@media(max-width:640px){.preference{flex-wrap:wrap;gap:12px}.preference>div:first-child{flex:1 1 180px}.preference small{line-height:1.55}.desktop h2{font-size:15px}.desktop .pill{font-size:11px}}

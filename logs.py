@@ -8,12 +8,10 @@ import io
 import json
 import os
 import re
-import sqlite3
-import zlib
+
 
 import zstandard
 
-VERSION = 3
 KEYS = (
     "input_tokens",
     "cached_input_tokens",
@@ -257,7 +255,7 @@ def parse_file(path, prev, stat):
             and prev["marker"] == tail_marker(fp, prev["offset"])
             and prev["head"] == tail_marker(fp, min(256, prev["offset"]))
         ):
-            s = {**prev, "calls": prev["calls"].copy(), "rates": prev["rates"].copy()}
+            s = {**prev, "calls": [], "rates": [], "continued": True}
         else:
             s = initial(path.name)
         fp.seek(s["offset"])
@@ -369,201 +367,8 @@ def load_titles(roots):
     return titles
 
 
-class Index:
-    """Single writer. Cached payloads contain counters and metadata only."""
+def Index(roots, folder):
+    """Compatibility constructor for offline utilities."""
+    from storage import Index as Store
 
-    def __init__(self, roots, folder):
-        self.roots = roots
-        self.files = {}
-        self.errors = {}
-        self.count = 0
-        self.titles = {}
-        self.title_stat = None
-        self.db = sqlite3.connect(folder / "usage.db")
-        self.db.execute(
-            "CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY,v INTEGER, payload BLOB)"
-        )
-        for name, v, data in self.db.execute("SELECT id,v,payload FROM files"):
-            if v != VERSION:
-                continue
-            try:
-                self.files[Path(name)] = json.loads(zlib.decompress(data))
-            except (ValueError, zlib.error):
-                pass
-
-    def close(self):
-        self.db.close()
-
-    def scan(self, progress=lambda *a: None, stop=lambda: False):
-        found = discover(self.roots)
-        self.count = len(found)
-        changed = False
-        sig = []
-        for root in self.roots:
-            try:
-                st = (root / "session_index.jsonl").stat()
-                sig.append((st.st_mtime_ns, st.st_size))
-            except OSError:
-                sig.append(0)
-        if sig != self.title_stat:
-            self.title_stat = sig
-            titles = load_titles(self.roots)
-            changed = self.titles != titles
-            self.titles = titles
-        for path in self.files.keys() - found.keys():
-            del self.files[path]
-            self.db.execute("DELETE FROM files WHERE id=?", (str(path),))
-            changed = True
-        todo = []
-        for path, st in found.items():
-            old = self.files.get(path)
-            if not old or st.st_size != old["size"] or st.st_mtime_ns != old["mtime"]:
-                todo.append((path, st))
-        todo.sort(key=lambda item: -item[1].st_mtime_ns)
-        errors = {}
-        for n, (path, st) in enumerate(todo):
-            if stop():
-                break
-            progress(n, len(todo), self.count)
-            try:
-                prior = self.files.get(path)
-                s = parse_file(path, prior, st)
-                raw = json.dumps(s, separators=(",", ":"), ensure_ascii=False).encode()
-                self.db.execute(
-                    "INSERT OR REPLACE INTO files VALUES (?,?,?)",
-                    (str(path), VERSION, zlib.compress(raw, 1)),
-                )
-                self.files[path] = s
-                if not prior or any(
-                    s[k] != prior[k]
-                    for k in (
-                        "calls",
-                        "rates",
-                        "bad",
-                        "missing",
-                        "repeats",
-                        "skips",
-                        "resets",
-                        "fallback",
-                        "sid",
-                    )
-                ):
-                    changed = True
-            except (OSError, zstandard.ZstdError) as e:
-                errors[path.name] = type(e).__name__
-            if n % 40 == 39:
-                self.db.commit()
-        self.db.commit()
-        changed = changed or errors != self.errors
-        self.errors = errors
-        return changed
-
-    def snapshot(self):
-        paths = sorted(
-            self.files,
-            key=lambda p: (len(self.files[p]["calls"]), self.files[p]["mtime"]),
-        )
-        # A second device may have only the suffix of an existing session.
-        chosen, merged, conflicts = merge_copies(self.files, paths)
-        all_sigs = {sid: {c[-1] for c in s["calls"]} for sid, (_, s) in chosen.items()}
-        stats = dict(
-            files=self.count,
-            loaded=len(paths),
-            compressed=sum(p.suffix == ".zst" for p in paths),
-            archived=sum("archived_sessions" in p.parts for p in paths),
-            errors=self.errors,
-            duplicates=len(paths) - len(chosen),
-            merged=merged,
-            conflicts=conflicts,
-            missing=0,
-            orphans=0,
-            inherited=0,
-            repeats=0,
-            bad=0,
-            resets=0,
-            fallback=0,
-        )
-        sessions = []
-        samples = []
-        for sid, (path, s) in chosen.items():
-            for k in ["bad", "resets", "repeats", "fallback", "missing"]:
-                stats[k] += s[k]
-            stats["inherited"] += s["skips"]
-            ancestors = set()
-            stack = [s["parent"], s["fork"]]
-            if any(a and a not in chosen for a in stack):
-                stats["orphans"] += 1
-            while stack:
-                parent = stack.pop()
-                if (
-                    parent
-                    and parent in chosen
-                    and parent != sid
-                    and parent not in ancestors
-                ):
-                    ancestors.add(parent)
-                    a = chosen[parent][1]
-                    stack.extend([a["parent"], a["fork"]])
-            calls = []
-            for c in s["calls"]:
-                if any(c[-1] in all_sigs[a] for a in ancestors):
-                    stats["inherited"] += 1
-                else:
-                    calls.append(c[:-1])
-            if calls:
-                sessions.append(
-                    dict(
-                        id=sid,
-                        parent=s["parent"],
-                        fork=s["fork"],
-                        kind=s["source"],
-                        path=s["project"],
-                        title=self.titles.get(sid, ""),
-                        provider=s["provider"],
-                        archive="archived_sessions" in path.parts,
-                        calls=calls,
-                        _account=s["account"],
-                    )
-                )
-            if s["rates"]:
-                for ts, plan, windows, signature, account in s["rates"]:
-                    if signature and any(signature in all_sigs[a] for a in ancestors):
-                        continue
-                    samples.append((ts, plan, windows, account))
-        return sessions, samples, stats
-
-
-def merge_copies(files, paths):
-    """Prefer the most complete file on conflicts, append unique calls from other copies."""
-    chosen = {}
-    merged = conflicts = 0
-    for path in reversed(paths):
-        s = files[path]
-        sid = s["sid"]
-        if sid not in chosen:
-            chosen[sid] = (path, s)
-            continue
-        best, base = chosen[sid]
-        calls = list(base["calls"])
-        by_time = {(c[0], c[9], tuple(c[4:9])) for c in calls}
-        slots = {(c[0], c[9]): c for c in calls}
-        for c in s["calls"]:
-            key = c[0], c[9], tuple(c[4:9])
-            if key in by_time:
-                continue
-            peer = slots.get(key[:2])
-            if peer and c[9] and peer[1] == c[1]:
-                conflicts += 1
-                continue
-            merged += 1
-            calls.append(c)
-        rates = {json.dumps(r): r for r in s["rates"] + base["rates"]}
-        chosen[sid] = (
-            best,
-            dict(
-                base,
-                calls=sorted(calls, key=lambda c: c[0]),
-                rates=list(rates.values()),
-            ),
-        )
-    return chosen, merged, conflicts
+    return Store(roots, folder)

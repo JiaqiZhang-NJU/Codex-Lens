@@ -127,7 +127,7 @@ if __name__ == "__main__":
             idx = logs.Index([args.home], args.cache or Path(td))
             try:
                 idx.scan()
-                _, samples, _ = idx.snapshot()
+                samples = list(idx.rate_rows())
             finally:
                 idx.close()
     else:

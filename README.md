@@ -1,10 +1,10 @@
 # Codex Lens
 
-Windows 上的本地 Codex 用量面板 · v1.2.0
+Windows 上的本地 Codex 用量面板 · v1.3.0
 
 按项目、模型或会话追踪 Token 消耗，从趋势图查看单次调用，还可以导出 CSV。程序只读取本机可用的 Codex 记录，不需要 API Key。
 
-[下载 Windows x64 版](https://jqzhang.top/codex-lens/) · [校验文件](https://jqzhang.top/codex-lens/downloads/v1.2/SHA256SUMS.txt) · [反馈问题](https://github.com/JiaqiZhang-NJU/Codex-Lens/issues)
+[下载 Windows x64 稳定版](https://jqzhang.top/codex-lens/downloads/latest/CodexLens.exe) · [网站与预算试算](https://jqzhang.top/codex-lens/) · [校验文件](https://jqzhang.top/codex-lens/downloads/v1.3/SHA256SUMS.txt) · [反馈问题](https://github.com/JiaqiZhang-NJU/Codex-Lens/issues)
 
 双击 **CodexLens.exe**，面板会在默认浏览器中打开。首次运行会建立本地索引，无需安装 Python、Node.js 或浏览器插件。若要从源码运行，请看文末的构建步骤。
 
@@ -18,6 +18,16 @@ Windows 上的本地 Codex 用量面板 · v1.2.0
 这是独立开发的工具，与 OpenAI 官方用量页面分开运行。提交问题时，请勿上传原始会话日志、索引数据库或含个人信息的截图。
 
 [更新记录](CHANGELOG.md) · [开发路线](ROADMAP.md) · [GitHub 发布页](https://github.com/JiaqiZhang-NJU/Codex-Lens/releases)
+
+## v1.3 的变化
+
+- 历史记录改用 SQLite 逐条索引和按小时汇总。概览按需查询，追加一条记录时只更新受影响的统计。明细每页 30 条，导出包含完整的匹配结果。
+- 日期区间、筛选、分组和各列表排序保存在本机。超过两年的趋势按月展示，逐日数据仍可从用量报表查看。
+- Windows 托盘可查看最近账号的额度，单击打开面板，右键可以直达额度管理、同步或退出。**后台持续监控和登录启动默认关闭**。在数据与设置中按需开启。
+- 使用 **数据与设置 → 立即备份** 保存数据库、价格及视图偏好。可从本机备份恢复，操作前自动保留现状。备份含本地元数据，请勿上传。
+- 更新检查只在点击时读取[网站版本文件](https://jqzhang.top/codex-lens/version.json)。不自动安装，不上传日志、账号、用量或索引。网络请求会像访问网站一样向服务器提供网络地址。
+
+[性能测试与复现](docs/performance.md) · [索引设计、迁移、恢复与回退](docs/architecture.md) · [各版本下载](https://jqzhang.top/codex-lens/changelog/)
 
 ## 数据质量与账号
 
@@ -68,9 +78,9 @@ Windows 上的本地 Codex 用量面板 · v1.2.0
 
 - 默认只读 `%USERPROFILE%/.codex`，如果已设置 `CODEX_HOME` 则使用该路径。支持 `sessions/`、`archived_sessions/` 内的 `.jsonl` 和 `.jsonl.zst`，从 `session_index.jsonl` 读取可用的会话名称。不读取 API Key 或登录凭据。
 - 索引和设置在 `%LOCALAPPDATA%/CodexLens/`。索引 `usage.db` 保存目录、ID、模型、时间和计数等本地元数据，不保存对话正文。会话标题在内存中使用。数据未加密，勿公开分享此目录或完整日志。**数据与设置** 提供截图隐私模式，会隐藏名称并在导出时省略项目路径，仍保留 ID。
-- 每约 4 秒扫描变动，页面轮询后刷新。弹窗打开时暂停替换当前页面，避免打断操作。默认仅监听本机 `127.0.0.1` 随机端口，使用每次启动生成的随机地址。网页资源随程序内置。不要把浏览器地址当成固定书签，下一次直接双击程序。
-- 关闭所有面板后，约 4 分钟无页面心跳即停止。也可在 **数据与设置 → 停止** 立即关闭本地服务。浏览器长时间冻结后台标签时服务也可能停止，重新打开程序即可。
-- 若日志被移动、压缩或修复，可点 **重建索引**。只需备份 `settings.json` 即可保留自定义价格与偏好，历史数据仍以原始日志为准。移除程序时，可先停止服务，再按需处理程序和本地数据目录。保留原始 Codex 日志。
+- Windows 下每约 4 秒检查目录变更信号和最近活跃文件，每约 30 秒完整核对目录。页面轮询后刷新。弹窗打开时暂停替换当前页面，避免打断操作。默认仅监听本机 `127.0.0.1` 随机端口，使用每次启动生成的随机地址。网页资源随程序内置。不要把浏览器地址当成固定书签，下一次直接双击程序。
+- 默认关闭所有面板后，约 4 分钟无页面心跳即停止。开启后台监控后将继续运行。也可在 **数据与设置 → 停止** 立即关闭本地服务。浏览器长时间冻结后台标签时服务也可能停止，重新打开程序即可。
+- 若日志被移动、压缩或修复，可点 **重建索引**。清理缓存还会收缩数据库。重建前请备份，已移除原日志的统计可能丢失。退出程序后也可单独备份 `settings.json` 和 `view.json`。移除程序时，可先停止服务，再按需处理程序和本地数据目录。保留原始 Codex 日志。
 - 只统计本机可读取的记录，未同步的云端或其他设备记录不在其中。若已有其他设备的本地 Codex 目录副本，可把该目录拖到 EXE 上附加统计。应选择包含 `sessions` 的上级目录，避免使用不可信日志。多个数据源使用独立索引，相同会话 ID 以记录较多的副本为基础，按时间、轮次和用量合并其他副本的独有调用。时间、轮次、模型一致但数值冲突时保留优先副本，冲突数在数据质量页显示。
 
 ## 可选启动方式
@@ -83,6 +93,9 @@ Windows 上的本地 Codex 用量面板 · v1.2.0
 
 # 同时统计默认目录与另一台设备的本地副本
 ./CodexLens.exe "D:/backup/.codex"
+
+# 启动到 Windows 托盘，不自动打开网页
+./CodexLens.exe --background
 
 # 保持服务常驻，直到从设置中主动停止
 ./CodexLens.exe --idle 0

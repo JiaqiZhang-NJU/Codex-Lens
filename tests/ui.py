@@ -16,7 +16,7 @@ import time
 import urllib.error
 import urllib.request
 import urllib.parse
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 
 EXE = Path(sys.argv[1]).resolve()
 IMAGES = (
@@ -135,6 +135,7 @@ def fixture(root):
         0.9,
     ]
     paths = []
+    expected = 0
     for j, name in enumerate(names):
         path = active / f"rollout-{j}.jsonl"
         sid = "demo-" + str(j)
@@ -183,6 +184,7 @@ def fixture(root):
                     i = rng.randint(4000, 40000)
                     c = int(i * rng.uniform(0.42, 0.88))
                     o = int(i * rng.uniform(0.04, 0.24))
+                    expected += i + o
                     q = int(o * rng.uniform(0.2, 0.8))
                     s = [x + y for x, y in zip(s, [i, c, o, q])]
                     hours = (t - (NOW - timedelta(days=4))).total_seconds() / 3600
@@ -202,12 +204,17 @@ def fixture(root):
                     json.dumps(dict(id=sid, thread_name=name + " · 实验记录")) + "\n"
                 ).encode()
             )
-    return paths[0]
+    return paths[0], expected
 
 
 def start(tmp, root):
     ready = tmp / ("out" + str(time.time_ns()) + ".json")
     args = [
+        *(
+            [os.environ.get("LENS_PYTHON", sys.executable)]
+            if EXE.suffix == ".py"
+            else []
+        ),
         str(EXE),
         "--no-open",
         "--data",
@@ -288,7 +295,16 @@ def test(browser, tmp, root):
     external = []
     other = []
     origins = {urllib.parse.urlsplit(url).netloc}
-    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on(
+        "pageerror",
+        lambda e: (errors.append(str(e)), print("UI error", str(e)[:200], flush=True)),
+    )
+    page.on(
+        "console",
+        lambda m: (
+            print("UI failure", m.text[:150], flush=True) if m.type == "error" else None
+        ),
+    )
 
     def audit_request(r):
         u = urllib.parse.urlsplit(r.url)
@@ -304,6 +320,7 @@ def test(browser, tmp, root):
 
     def click(a, sel=""):
         page.locator(f'[data-act="{a}"]' + sel).first.click()
+        page.wait_for_timeout(75)
 
     def route(k):
         if not page.locator("#nav").is_visible():
@@ -316,16 +333,17 @@ def test(browser, tmp, root):
         page.goto(url)
         if not LIVE:
             page.wait_for_selector(".empty")
-            path = fixture(root)
+            path, expected = fixture(root)
             click("refresh")
         page.wait_for_selector(".kpi", timeout=60000)
         data = get(url, "data")
+        assert "sessions" not in data
         assert data["stats"]["bad"] == 0 and not data["stats"]["errors"], data["stats"]
         print(
             "Indexed",
             data["stats"]["files"],
             "files,",
-            sum(len(s["calls"]) for s in data["sessions"]),
+            data["stats"]["records"],
             "calls",
             flush=True,
         )
@@ -376,7 +394,7 @@ def test(browser, tmp, root):
         click("theme")
         page.wait_for_selector("html[data-theme=light]")
         click("period", "[data-value=today]")
-        assert page.locator(".bar").count() == 24
+        expect(page.locator(".bar")).to_have_count(24)
         check_layout(page, 1440)
         page.locator(".bar").nth(5).hover()
         assert page.locator("#tip").is_visible()
@@ -394,7 +412,20 @@ def test(browser, tmp, root):
         check_layout(page, 1440)
         click("unit", "[data-value=day]")
         page.locator(".bar").last.click()
-        assert page.locator("dialog table.details").count()
+        page.wait_for_selector("dialog table.details")
+        if not LIVE:
+            assert page.locator("dialog tbody tr").count() == 30
+            if page.locator(
+                'dialog [data-act=dialogPage][data-value="2"]:enabled'
+            ).count():
+                click("dialogPage", '[data-value="2"]')
+                page.wait_for_selector("dialog tbody tr")
+                with page.expect_download() as download:
+                    click("exportDetail")
+                item_file = tmp / "hour.csv"
+                download.value.save_as(item_file)
+                with item_file.open(encoding="utf-8-sig", newline="") as f:
+                    assert len(list(csv.reader(f))) > 31
         click("one")
         assert page.locator("dialog dd").count() >= 15
         click("back")
@@ -403,15 +434,16 @@ def test(browser, tmp, root):
         page.locator("#from").fill(NOW.date().isoformat())
         page.locator("#until").fill(NOW.date().isoformat())
         click("dates")
-        assert page.locator(".bar").count() == 24
+        expect(page.locator(".bar")).to_have_count(24)
         click("range")
         click("period", '[data-value="14"]')
         click("filter")
         page.locator("dialog [data-sel=kind]").select_option("main")
         click("apply")
-        assert page.locator(".chip").count() == 1
+        page.wait_for_selector(".chip")
         click("clear", "[data-value=all]")
         route("reports")
+        page.wait_for_selector("table.details tbody tr")
         assert page.locator("table.details tbody tr").count() == 14
         with page.expect_download() as download:
             click("exportReport")
@@ -422,24 +454,24 @@ def test(browser, tmp, root):
         assert len(report_data) == 15
         totals = sum(int(r[1]) for r in report_data[1:])
         if not LIVE:
-            assert totals == sum(
-                c[4] + c[7] for s in data["sessions"] for c in s["calls"]
-            )
+            assert totals == expected
         click("unit", "[data-value=hour]")
         click("unit", "[data-value=month]")
         click("unit", "[data-value=day]")
         route("projects")
-        assert page.locator(".record").count() > 0
+        page.wait_for_selector(".record")
         page.locator("#search").fill("not-present-99999")
-        assert page.locator("#results .empty").count() == 1
+        page.wait_for_selector("#results .empty")
         page.locator("#search").fill("")
+        page.wait_for_selector("#results .record")
         if page.locator('[data-act=page][data-value="2"]:enabled').count():
             click("page", '[data-value="2"]')
             click("page", '[data-value="1"]')
         page.locator(".record").first.click()
         page.wait_for_url("**/#sessions")
+        page.wait_for_selector("[data-act=sessionMode]")
         page.locator(".record").first.click()
-        assert page.locator("dialog tr").count() >= 2
+        page.wait_for_selector("dialog tr td")
         click("close")
         click("clear", "[data-value=all]")
         click("sessionMode", "[data-value=id]")
@@ -456,6 +488,7 @@ def test(browser, tmp, root):
         route("quota")
         if not LIVE:
             page.locator("[data-sel=quotaAccount]").select_option(index=1)
+            page.wait_for_selector(".qmetrics")
             assert page.locator(".qmetrics").count() == 1
             page.locator("[data-sel=quotaAccount]").select_option(index=0)
             page.mouse.move(0, 0)
@@ -492,7 +525,7 @@ def test(browser, tmp, root):
         check_layout(page, 390)
         page.set_viewport_size({"width": 1440, "height": 1000})
         route("costs")
-        assert page.locator(".insights .rankLine").count() > 0
+        page.wait_for_selector(".insights .rankLine")
         page.locator(".insights .rankLine [data-act=detail]").first.click()
         page.wait_for_selector("dialog table.details")
         click("close")
@@ -511,10 +544,8 @@ def test(browser, tmp, root):
             download.value.save_as(file)
             with file.open(encoding="utf-8-sig", newline="") as f:
                 rows = list(csv.reader(f))
-            assert len(rows) == sum(len(s["calls"]) for s in data["sessions"]) + 1
-            assert sum(int(x[16]) for x in rows[1:]) == sum(
-                c[4] + c[7] for s in data["sessions"] for c in s["calls"]
-            )
+            assert len(rows) == data["stats"]["records"] + 1
+            assert sum(int(x[16]) for x in rows[1:]) == expected
             print("CSV checked", len(rows) - 1, flush=True)
             prior = page.locator(".kpi .big").first.inner_text()
             line = item(
@@ -529,10 +560,8 @@ def test(browser, tmp, root):
             assert page.locator(".kpi .big").first.inner_text() == prior
             with path.open("ab") as f:
                 f.write(line[50:])
-            page.wait_for_function(
-                "x=>document.querySelector('.kpi .big').innerText!==x",
-                arg=prior,
-                timeout=13000,
+            expect(page.locator(".kpi .big").first).not_to_have_text(
+                prior, timeout=13000
             )
             assert (
                 int(page.locator(".kpi .big").first.inner_text().replace(",", ""))
@@ -540,6 +569,42 @@ def test(browser, tmp, root):
             )
             print("Live append +250 verified", flush=True)
         route("settings")
+        if not LIVE:
+            assert page.locator("[data-act=startup]").is_disabled()
+            page.wait_for_timeout(2800)
+            page.mouse.move(0, 0)
+            click("privacy")
+            page.wait_for_selector("[data-act=privacy].chosen")
+            assert str(tmp).lower() not in page.locator("main").inner_text().lower()
+            page.wait_for_timeout(2850)
+            page.evaluate("window.scrollTo(0,0)")
+            page.wait_for_timeout(150)
+            save(page, "desktop")
+            page.set_viewport_size({"width": 320, "height": 800})
+            check_layout(page, 320)
+            page.set_viewport_size({"width": 1440, "height": 1000})
+            click("privacy")
+            page.wait_for_selector("[data-act=privacy].chosen", state="detached")
+            click("background")
+            page.wait_for_selector("[data-act=background].chosen")
+            click("background")
+            page.wait_for_selector("[data-act=background].chosen", state="detached")
+            click("backup")
+            page.wait_for_selector("text=备份完成")
+            click("close")
+            click("privacy")
+            page.wait_for_selector("[data-act=privacy].chosen")
+            click("backups")
+            click("chooseBackup")
+            click("restore")
+            page.wait_for_selector("[data-act=privacy]:not(.chosen)", timeout=15000)
+            assert len(get(url, "backups")) == 2
+            click("clearCache")
+            click("clearStorage")
+            page.wait_for_selector("dialog", state="hidden", timeout=20000)
+            assert get(url, "data")["stats"]["records"] == data["stats"]["records"] + 1
+            assert get(url, "view")["sorts"]["sessions"] == "q"
+            print("Backup, restoration, cache and saved view checked", flush=True)
         click("rebuild")
         page.wait_for_timeout(600)
         click("exit")
@@ -555,6 +620,11 @@ def test(browser, tmp, root):
             settings["monthly"] == 28 and settings["rates"]["gpt-6.3-astra"][0] == 5.55
         )
         assert settings["speed"] is True
+        if not LIVE:
+            route("sessions")
+            page.wait_for_selector("[data-sel=sort]")
+            assert page.locator("[data-sel=sort]").input_value() == "q"
+            route("overview")
         if not LIVE:
             assert (
                 settings["thresholds"] == [35, 12, 5]

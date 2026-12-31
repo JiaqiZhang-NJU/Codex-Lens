@@ -76,6 +76,7 @@ def settings(d):
     ):
         raise ValueError()
     return {
+        "background": bool(d.get("background", False)),
         "budgets": budgets,
         "thresholds": sorted(set(thresholds), reverse=True),
         "quiet": quiet,

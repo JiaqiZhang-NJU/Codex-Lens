@@ -1,6 +1,6 @@
-import {day,span,add,within,DAY,rows,exportCSV,safeCell} from './calc.js';
-import {$,icon,act,num,time,label,metrics} from './widgets.js';
-import {names,initial,blankFilters,build,header,view,picker,filterDialog,priceDialog,detail,one,modal,tooltip,sessionName,listing,reportHeads,reportRows,exportItems} from './views.js';
+import {day,span,add,DAY,rows,safeCell} from './calc.js';
+import {$,icon,act,num,time,label,metrics,esc} from './widgets.js';
+import {names,initial,blankFilters,build,header,view,picker,filterDialog,priceDialog,detail,one,modal,tooltip,sessionName,reportHeads,reportRows} from './views.js';
 
 import {preferenceForm,readPrefs} from './quota.js';
 const v=initial(),dlg=$('#dialog'),tip=$('#tip');
@@ -50,7 +50,7 @@ function route(){
  if(stopped)return;
  const h=location.hash.slice(1);
  v.route=Object.hasOwn(names,h)?h:'overview';
- v.sort=v.route==='sessions'?'end':v.route==='costs'?'cost':'total';
+ v.sort=v.sorts?.[v.route]||(v.route==='sessions'?'end':v.route==='costs'?'cost':'total');
  v.page=1;v.search='';v.metric=v.route==='costs'?'cost':'token';v.exclude=[];
  document.body.classList.remove('menuOpen');
  if(dlg.open)dlg.close();
@@ -61,12 +61,72 @@ function go(next){
  if(v.route===next){render();return}
  location.hash=next
 }
+
+const client=crypto.randomUUID();
+let serial=0,cursor,signature,loadedMinute,lastSaved='',saveQueue=Promise.resolve(),lastRevision=0;
 function setup(){
- Object.assign(v,rows(v.data,v.cfg));
- v.privateIDs=new Map([...v.ids.keys()].sort().map((x,i)=>[x,String(i+1).padStart(3,'0')]))
+ v.rates={...v.data.rates,...v.cfg.rates};
+ v.byID=new Map();v.ids=new Map();v.labels=new Map()
+}
+function applyMeta(obj){
+ for(const [k,[path,name]] of Object.entries(obj.projects||{})){v.ids.set(k,path);v.labels.set(k,name)}
+ for(const s of obj.threads||[])v.byID.set(s.id,s);
 }
 function paintTheme(){document.documentElement.dataset.theme=v.cfg.theme}
-function render(){
+function query(){
+ const {route,a,b,now,sort,unit,filters,search}=v;
+ const key=route==='sessions'?v.sessionMode:route==='models'?v.group:route==='overview'?v.tab:'project';
+ const page=['models','projects','sessions','costs'].includes(route)?v.page:1;
+ return {route,a,b,now,sort,unit,filters,search,key,page}
+}
+function remember(){
+ const {preset,custom,filters,unit,sorts,group,sessionMode,tab}=v;
+ const prefs={preset,custom,filters:{...filters},unit,sorts:{...sorts},group,sessionMode,tab};
+ const id=JSON.stringify(prefs);
+ if(id===lastSaved)return;
+ lastSaved=id;
+ saveQueue=saveQueue.then(()=>request('view',prefs)).catch(()=>{lastSaved='';toast('视图偏好未保存')})
+}
+function patch(base,updates){
+ for(const [path,value,op] of updates){
+  if(!path.length){base=value;continue}
+  let target=base;
+  for(let i=0;i<path.length-1;i++)target=target[path[i]];
+  const k=path.at(-1);
+  if(op==='append')target[k].push(...value);
+  else target[k]=value
+ }
+ return base
+}
+async function render(force=false){
+ if(!v.data||stopped)return;
+ const id=++serial;
+ v.now=Date.now();
+ [v.a,v.b]=span(v.preset,v.now,v.data.stats.first,v.custom);
+ if(v.unit==='hour'&&v.b-v.a>32*DAY)v.unit='day';
+ if(v.b-v.a>730*DAY&&v.unit==='day'&&['overview','costs'].includes(v.route))v.unit='month';
+ const p=query(),key=JSON.stringify({...p,now:0}),minute=Math.floor(v.now/60000);
+ const same=signature===key&&cursor&&v.report;
+ if(!same||loadedMinute!==minute||lastRevision!==revision||force){
+  try{
+   const res=await request('query',{...p,client,previous:same?cursor:undefined});
+   if(id!==serial||stopped)return;
+   if(dlg.open){pending=true;return}
+   v.report=res.full??patch(v.report,res.delta);
+   signature=key;cursor=res.token;loadedMinute=minute;lastRevision=revision;
+   applyMeta(v.report)
+  }catch(e){
+   if(id!==serial)return;
+   signature=null;console.error(e);toast('统计读取失败，请重试');return
+  }
+ }
+ lastDay=day(v.now);remember();paint()
+}
+async function options(){
+ const values=await request('options',{});
+ applyMeta(values);v.options=values.options
+}
+function paint(){
  if(!v.data)return;
  hideTip();
  const active=document.activeElement;
@@ -94,6 +154,7 @@ function render(){
  if(y!==scrollY)window.scrollTo(0,y)
 }
 function status(p){
+ v.tray=p.tray;v.startup=p.startup;
  if(p.notice&&p.notice.at!==noticeAt&&Date.now()-p.notice.at<20000){
   noticeAt=p.notice.at;toast(p.notice.message,8500)
  }
@@ -117,6 +178,7 @@ async function sync(){
   const p=await request('pulse');
   if(stopped)return;
   off=false;status(p);
+  if(!p.rev&&!revision){clearTimeout(scanTimer);scanTimer=setTimeout(sync,300)}
   if(dlg.open){pending=true;return}
   const pref=JSON.stringify(p.settings)!==JSON.stringify(v.cfg);
   if(pref){v.cfg=p.settings;paintTheme()}
@@ -124,10 +186,15 @@ async function sync(){
    const data=await request('data');
    if(stopped)return;
    if(dlg.open){pending=true;return}
-   v.data=data;setup();render();revision=p.rev;status(p)
-  }else if(v.data&&(pref||lastDay!==day(Date.now())||Date.now()-v.now>60000)){
+   if(!v.data){
+    const prefs=await request('view');
+    Object.assign(v,prefs,{filters:{...blankFilters(),...prefs.filters}});
+    v.sort=prefs.sorts[v.route]||v.sort
+   }
+   v.data=data;setup();revision=p.rev;await render(true);status(p)
+  }else if(v.data&&(pref||!signature||lastDay!==day(Date.now())||Date.now()-v.now>60000)){
    if(pref)setup();
-   render()
+   await render(pref)
   }
  }catch(e){
   if(stopped)return;
@@ -144,7 +211,7 @@ async function save(patch){
  try{
   await request('settings',next);v.cfg=next;paintTheme();setup();
   if(dlg.open)dlg.close();
-  render();toast('已保存')
+  await render(true);toast('已保存')
  }catch{toast('设置未保存，请检查数据目录或连接')}
  finally{if(btn)btn.disabled=false}
 }
@@ -160,20 +227,35 @@ function close(){dlg.close()}
 function resetList(){v.search='';v.page=1}
 function period(k){
  v.preset=k;
- const [a,b]=span(k,Date.now(),v.all[0]?.t,v.custom);
+ const [a,b]=span(k,Date.now(),v.data.stats.first,v.custom);
  v.unit=b-a<=2*DAY?'hour':'day';
  resetList();if(dlg.open)close();render()
 }
-function download(items,report=false){
- if(!items.length){toast('没有可导出的记录');return}
- const body=report?'\ufeff'+[reportHeads,...items].map(l=>l.map(safeCell).join(',')).join('\r\n'):exportCSV(items,v.cfg.hideNames);
- const url=URL.createObjectURL(new Blob([body],{type:'text/csv;charset=utf-8'}));
- const a=document.createElement('a');a.href=url;
- a.download='Codex-Lens_'+(report?v.unit+'_':'')+day(report?v.a:items[0].t)+'_'+day(report?v.b-1:items.at(-1).t)+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
- toast('已生成 '+num(items.length)+' 条记录')
+
+async function download(report=false,detail=false){
+ const p=detail?v.detail.params:query();
+ const items=report?reportRows(v):null;
+ let blob;
+ if(report){
+  const body='\ufeff'+[reportHeads,...items].map(l=>l.map(safeCell).join(',')).join('\r\n');
+  blob=new Blob([body],{type:'text/csv;charset=utf-8'})
+ }else{
+  toast('正在导出所有匹配记录…');
+  const r=await fetch('csv',{method:'POST',headers:{'X-Lens':'1','Content-Type':'application/json'},body:JSON.stringify(p)});
+  if(!r.ok)throw Error('HTTP '+r.status);
+  if(r.headers.get('X-Count')==='0'){toast('没有可导出的记录');return}
+  blob=await r.blob()
+ }
+ const url=URL.createObjectURL(blob),a=document.createElement('a');
+ a.href=url;a.download='Codex-Lens_'+(report?v.unit+'_':'')+day(p.a)+'_'+day(p.b-1)+'.csv';a.click();
+ setTimeout(()=>URL.revokeObjectURL(url),30000);
+ toast(report?'已生成 '+num(items.length)+' 条记录':'已生成完整明细')
 }
-function showDetail(title,items){
- v.detail={title,items:[...items].reverse()};v.dialogPage=1;
+async function showDetail(title,params,page=1){
+ const data=await request('detail',{...params,page});
+ applyMeta(data);
+ const items=data.items.map(([sid,call])=>rows({sessions:[{...v.byID.get(sid),calls:[call]}],rates:v.data.rates},v.cfg).all[0]);
+ v.detail={title,items,total:data.total,params};v.dialogPage=data.page;
  open(detail(v))
 }
 function validatePrices(){
@@ -190,11 +272,51 @@ function validatePrices(){
  save({rates,speed:$('#speed').checked,write12:$('#write12').checked,monthly:Number($('#monthly').value)})
 }
 
+
+async function desktopAction(a,x,btn){
+ const done=act('close','知道了','btn primary');
+ const cancel=act('close','取消');
+ const name=id=>esc(id.slice(0,8)+' '+id.slice(9,11)+':'+id.slice(11,13)+':'+id.slice(13,15));
+ if(a==='background')return save({background:!v.cfg.background});
+ if(a==='startup'){
+  const result=await request('startup',{enabled:!v.startup});
+  v.startup=result.enabled;await render();toast(v.startup?'下次登录 Windows 时将在后台启动':'已关闭登录启动');return
+ }
+ if(a==='update'){
+  btn.disabled=true;btn.textContent='正在检查…';
+  try{
+   const result=await request('update',{});
+   const t=result.available?'发现新版本 '+result.version:result.version===v.data.version?'当前已是最新版本':'当前版本高于网站稳定版';
+   open(modal(t,`<p>已安装 ${esc(v.data.version)}，网站稳定版 ${esc(result.version)}。程序不会自动下载或安装更新。</p><a class="link" href="https://jqzhang.top/codex-lens/" target="_blank" rel="noopener noreferrer">查看发布说明与下载</a>`,done))
+  }catch{open(modal('暂时无法检查更新','<p>请检查网络，稍后重试。离线统计仍可使用。</p>',done))}
+  finally{btn.disabled=false;btn.textContent='检查更新'}
+  return
+ }
+ if(a==='backups'){
+  const items=await request('backups');
+  const rows=items.map(b=>`<div class="preference"><div>${name(b.id)}<small>v${esc(b.version)} · ${(b.size/1048576).toFixed(2)} MiB${b.auto?' · 自动备份':''}</small></div>${act('chooseBackup','选择','btn',b.id)}</div>`).join('');
+  return open(modal('恢复本地备份',rows||'<p>还没有备份，可以先在数据与设置中创建。</p>',cancel))
+ }
+ if(a==='chooseBackup')return open(modal('恢复数据库与偏好',`<p>使用 ${name(x)} 的快照替换索引和偏好，恢复前会自动备份。原日志不会被覆盖。恢复后将重新读取快照之后的本机增量。</p>`,cancel+act('restore','确认恢复','btn primary',x)));
+ if(a==='clearCache')return open(modal('清理并重建缓存','<p>仅能从现有日志重建。原文件已经移除的统计也会丢失，建议先备份。已保存的设置和备份保留。</p>',cancel+act('clearStorage','确认清理','btn warn')));
+ if(['clearStorage','backup','restore'].includes(a)){
+  await saveQueue;
+  open(modal('正在处理本地数据','<p>请稍候。数据量较大时可能需要一些时间。</p>'));
+  try{
+   const result=await request(a==='clearStorage'?'clear':a,{id:x});
+   if(a==='restore'){location.reload();return}
+   if(a==='backup')return open(modal('备份完成',`<p>备份 ${name(result.id)} 已通过数据库完整性检查。</p><p><code>${v.cfg.hideNames?'已隐藏本地目录':esc(v.data.folder)+'/backups/'+esc(result.id)}</code></p>`,done));
+   close();await sync();toast('已从原始日志重建缓存')
+  }catch{open(modal('本地操作未完成','<p>请检查备份完整性、剩余空间和数据目录权限。原始 Codex 日志未修改。</p>',done))}
+ }
+}
+
 async function handle(btn){
  const {act:a,value:x,key}=btn.dataset;
  hideTip();
  switch(a){
  case 'retry':return sync();
+ case 'startup':case 'background':case 'update':case 'backup':case 'backups':case 'restore':case 'chooseBackup':case 'clearCache':case 'clearStorage':return desktopAction(a,x,btn);
  case 'menu':
   document.body.classList.toggle('menuOpen');
   if(document.body.classList.contains('menuOpen'))$('#nav a')?.focus();else $('#menu').focus();
@@ -203,7 +325,9 @@ async function handle(btn){
  case 'close':return close();
  case 'theme':return save({theme:v.cfg.theme==='dark'?'light':'dark'});
  case 'privacy':return save({hideNames:!v.cfg.hideNames});
- case 'refresh':case 'rebuild':
+ case 'refresh':case 'rebuild':case 'forceRebuild':
+  if(a==='rebuild'&&v.data.stats.retained)return open(modal('重建现有日志的索引','<p>恢复后保留的离线日志将从统计中移除。原始日志和已有备份会保留。</p>',act('close','取消')+act('forceRebuild','继续重建','btn warn')));
+  if(dlg.open)close();
   scanAt=Date.now();toast(a==='refresh'?'正在同步…':'正在重新读取全部历史…');
   await request(a==='refresh'?'scan':'rebuild',{});scanTimer=setTimeout(sync,500);return;
  case 'exit':return open(modal('停止本地服务','<p>所有面板将断开连接。已保存的设置和本地索引会保留。</p>',act('close','取消')+act('stop','确认停止','btn warn')));
@@ -219,7 +343,7 @@ async function handle(btn){
   if(!a.reportValidity()||!b.reportValidity())return;
   v.custom=[a.value,b.value];return period('custom')
  }
- case 'filter':return open(filterDialog(v));
+ case 'filter':await options();return open(filterDialog(v));
  case 'apply':
   for(const el of dlg.querySelectorAll('select'))v.filters[el.dataset.sel]=el.value;
   close();resetList();break;
@@ -240,24 +364,24 @@ async function handle(btn){
  case 'sessionMode':v.sessionMode=x;resetList();break;
  case 'group':
   v.filters[key]=x;resetList();return go('sessions');
- case 'detail':return showDetail(sessionName(v,x),v.current.filter(c=>c[key]===x));
+ case 'detail':return showDetail(sessionName(v,x),{...query(),filters:{...v.filters,[key]:x},search:''});
  case 'bin':{
   const k=v.bins[+x].key;
-  return showDetail(label(k,v.unit,true)+' · 调用明细',within(v.current,k,add(k,1,v.unit)))
+  return showDetail(label(k,v.unit,true)+' · 调用明细',{...query(),a:Math.max(v.a,k),b:Math.min(v.b,add(k,1,v.unit)),search:''})
  }
  case 'one':return open(one(v,+x));
  case 'back':return open(detail(v));
- case 'page':v.page=+x;render();$('.rankbox')?.scrollIntoView({block:'start'});return;
- case 'dialogPage':v.dialogPage=+x;return open(detail(v));
- case 'export':return download(exportItems(v));
- case 'exportReport':return download(reportRows(v),true);
- case 'exportDetail':return download([...v.detail.items].reverse());
+ case 'page':v.page=+x;await render();$('.rankbox')?.scrollIntoView({block:'start'});return;
+ case 'dialogPage':return showDetail(v.detail.title,v.detail.params,+x);
+ case 'export':return download();
+ case 'exportReport':return download(true);
+ case 'exportDetail':return download(false,true);
  case 'window':v.window=x;break;
  case 'budget':return open(modal('预算与提醒',preferenceForm(v),act('close','取消')+act('saveBudget','保存设置','btn primary')));
  case 'saveBudget':{
   const prefs=readPrefs(v,dlg);if(prefs)return save(prefs);return
  }
- case 'pricing':return open(priceDialog(v));
+ case 'pricing':await options();return open(priceDialog(v));
  case 'defaults':for(const input of dlg.querySelectorAll('.prices input')){input.value='';input.setCustomValidity('')}return;
  case 'savePrice':return validatePrices();
  default:return
@@ -279,16 +403,14 @@ document.addEventListener('change',e=>{
  if(!k||dlg.open)return;
  if(k==='quotaAccount'){v.filters.account=e.target.value;resetList();render();return}
  if(k==='metric')v.exclude=[];
- if(k==='sort')v.page=1;
+ if(k==='sort'){v.page=1;v.sorts[v.route]=e.target.value}
  v[k]=e.target.value;render()
 });
 document.addEventListener('input',e=>{
  const el=e.target;
  if(el.id==='search'){
   v.search=el.value;v.page=1;
-  const temp=document.createElement('div');temp.innerHTML=listing(v);
-  $('#results').innerHTML=temp.querySelector('#results').innerHTML;
-  $('#page')._last='';return
+  render();return
  }
  if(el.id==='findProject'){
   const opts=dlg.querySelector('select[data-sel=project]');
@@ -320,4 +442,3 @@ $('#menu').innerHTML=icon('menu');
 window.addEventListener('hashchange',route);
 window.addEventListener('focus',sync);
 route();sync();setInterval(sync,2200);
-

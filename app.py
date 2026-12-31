@@ -2,24 +2,35 @@
 
 from __future__ import annotations
 import argparse
+from concurrent.futures import Future
+from queue import SimpleQueue, Empty
+import maintenance
 import gzip
 import hashlib
 import http.server
 import json
+import io
 import os
 from pathlib import Path
 import secrets
 import sqlite3
 import sys
+import tempfile
+import shutil
+from contextlib import closing
 import threading
 import time
 import webbrowser
 from urllib.parse import urlparse
 
-import logs
+import storage
+from watch import Watch
+import preferences
+from reports import Report
+from transfer import Pages
 import metrics
 from alerts import Alerts
-from desktop import Desktop
+from desktop import Desktop, startup
 
 WEB = Path(__file__).parent / "web"
 ASSETS = {
@@ -61,12 +72,22 @@ class Monitor:
         except (OSError, ValueError, OverflowError):
             self.settings = metrics.settings({})
             self.recovered = "设置无法读取，暂用默认值。"
+        self.prefs = folder / "view.json"
+        self.pages = Pages()
+        self.titles = {}
+        self.paths = {}
+        try:
+            self.view = preferences.validate(json.loads(self.prefs.read_bytes()))
+        except (ValueError, TypeError, OSError):
+            self.view = preferences.validate({})
         self.alerts = Alerts(folder)
         self.quotas = []
         self.desktop = Desktop()
+        self.startup = None
         self.stop = threading.Event()
         self.wake = threading.Event()
         self.force = False
+        self.commands = SimpleQueue()
         self.lock = threading.Lock()
         self.progress = None
         self.revision = 0
@@ -84,6 +105,8 @@ class Monitor:
                 error=self.error,
                 warning=self.recovered or self.desktop.warning,
                 notice=self.alerts.last,
+                startup=self.startup,
+                tray=self.desktop.icon is not None,
                 settings=self.settings,
                 interval=INTERVAL,
             )
@@ -100,37 +123,98 @@ class Monitor:
         if total > 2 or not self.revision:
             self.progress = [n, total, count]
 
+    def maintain(self, name, body):
+        work = Future()
+        self.commands.put((name, body, work))
+        self.wake.set()
+        return work.result(timeout=600)
+
     def scan(self):
         idx = None
+        watch = Watch(self.roots)
+        watch.arm()
+        manual = True
         try:
             while not self.stop.is_set():
+                work = None
+                task = ""
+                response = {}
                 try:
                     if idx is None:
-                        idx = logs.Index(self.roots, self.folder)
+                        idx = storage.Index(self.roots, self.folder)
+                    try:
+                        task, body, work = self.commands.get_nowait()
+                    except Empty:
+                        pass
+                    if task == "backup":
+                        response = {
+                            "id": maintenance.backup(idx, self.settings, self.view)
+                        }
+                    if task == "restore":
+                        with self.lock:
+                            self.settings, self.view, safety = maintenance.restore(
+                                idx, body.get("id"), self.settings, self.view
+                            )
+                        response = {"safety": safety}
+                        self.pages.clear()
+                        idx.close()
+                        idx = storage.Index(self.roots, self.folder)
+                        manual = True
+                    if task == "clear":
+                        self.force = True
                     if self.force:
                         self.force = False
-                        idx.files.clear()
-                        idx.db.execute("DELETE FROM files")
-                    changed = idx.scan(self.on_progress, self.stop.is_set)
+                        idx.clear()
+                        self.pages.clear()
+                    changed = False
+                    if (
+                        manual
+                        or idx.reset
+                        or idx.errors
+                        or self.error
+                        or watch.changed()
+                    ):
+                        changed = idx.scan(self.on_progress, self.stop.is_set)
+                        watch.scanned(idx)
                     if self.stop.is_set():
                         break
-                    if changed or not self.revision or self.error:
-                        sessions, samples, stats = idx.snapshot()
-                        quotas = metrics.accounts(samples, sessions)
-                        for s in sessions:
-                            s.pop("_account", None)
+                    if task == "clear":
+                        idx.db.execute("VACUUM")
+                    if changed or not self.revision or self.error or task == "restore":
+                        stats = idx.stats()
+                        quotas = idx.quotas()
+                        compact = [
+                            dict(
+                                time=q["time"],
+                                account=q["account"],
+                                plan=q["plan"],
+                                windows=[
+                                    {
+                                        k: w[k]
+                                        for k in ("minutes", "reset", "used", "invalid")
+                                        if k in w
+                                    }
+                                    for w in q["windows"]
+                                ],
+                            )
+                            for q in quotas
+                        ]
                         payload = dict(
-                            sessions=sessions,
                             stats=stats,
-                            quotas=quotas,
-                            quota=quotas[0] if quotas else None,
-                            version="1.2.0",
+                            quotas=compact,
+                            version=maintenance.VERSION,
                             rates=metrics.RATES,
                             roots=[str(p) for p in self.roots],
                             folder=str(self.folder),
                         )
                         data = gzip.compress(encode(payload), compresslevel=2)
                         with self.lock:
+                            self.titles = idx.titles
+                            self.paths = {
+                                storage.project_key(s["project"]): s["project"]
+                                for s in idx.files.values()
+                                if s["project"]
+                            }
                             self.quotas = quotas
                             self.data = data
                             self.revision += 1
@@ -143,6 +227,8 @@ class Monitor:
                             self.desktop.notify(notice)
                     except OSError:
                         self.error = "提醒历史无法写入，已暂停通知。"
+                    if work:
+                        work.set_result(response)
                 except sqlite3.DatabaseError as e:
                     if idx:
                         idx.close()
@@ -150,7 +236,7 @@ class Monitor:
                     self.error = (
                         "索引数据库暂时不可用，稍后自动重试。" + type(e).__name__
                     )
-                    if getattr(e, "sqlite_errorname", "") in (
+                    if not work and getattr(e, "sqlite_errorname", "") in (
                         "SQLITE_CORRUPT",
                         "SQLITE_NOTADB",
                     ):
@@ -163,15 +249,22 @@ class Monitor:
                         except OSError:
                             pass
                 except Exception as e:
-                    self.error = "本轮扫描未完成，稍后自动重试。" + type(e).__name__
+                    self.error = (
+                        "本地维护操作未完成，已保留原始日志。"
+                        if work
+                        else "本轮扫描未完成，稍后自动重试。"
+                    ) + type(e).__name__
                     if idx:
                         idx.close()
                     idx = None
                 finally:
+                    if work and not work.done():
+                        work.set_exception(ValueError("maintenance"))
                     self.progress = None
-                self.wake.wait(INTERVAL)
+                manual = not self.commands.empty() or self.wake.wait(INTERVAL)
                 self.wake.clear()
         finally:
+            watch.close()
             if idx:
                 idx.close()
 
@@ -218,6 +311,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "pulse":
             m.touch = time.monotonic()
             return self.reply(200, encode(m.status()))
+        if path == "backups":
+            return self.reply(200, encode(maintenance.backups(m.folder)))
+        if path == "view":
+            return self.reply(200, encode(m.view))
         if path == "data":
             with m.lock:
                 data = m.data
@@ -241,6 +338,103 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.reply(403)
         m = self.server.mon
         m.touch = time.monotonic()
+        if path == "update":
+            try:
+                return self.reply(200, encode(maintenance.check_version()))
+            except Exception:
+                return self.reply(502)
+        if path in (
+            "query",
+            "detail",
+            "options",
+            "csv",
+            "view",
+            "backup",
+            "restore",
+            "clear",
+        ):
+            try:
+                n = int(self.headers.get("Content-Length", "0"))
+                if not 0 < n <= 131072:
+                    raise ValueError()
+                body = json.loads(self.rfile.read(n))
+                if not isinstance(body, dict):
+                    raise ValueError()
+                if path in ("backup", "restore", "clear"):
+                    return self.reply(200, encode(m.maintain(path, body)))
+                if path == "view":
+                    values = preferences.validate(body)
+                    with m.lock:
+                        if m.view != values:
+                            save_json(m.prefs, values)
+                            m.view = values
+                    return self.reply(200, b"{}")
+                with closing(
+                    Report(m.folder, m.settings, m.titles, body, m.paths)
+                ) as q:
+                    if path == "csv":
+                        with tempfile.SpooledTemporaryFile(
+                            max_size=1024 * 1024,
+                            mode="w+b",
+                            dir=m.folder,
+                        ) as fp:
+                            writer = io.TextIOWrapper(fp, encoding="utf8", newline="")
+                            count = q.csv(writer)
+                            writer.flush()
+                            writer.detach()
+                            size = fp.tell()
+                            fp.seek(0)
+                            self.send_response(200)
+                            self.send_header("X-Count", str(count))
+                            self.send_header("Content-Type", "text/csv; charset=utf-8")
+                            self.send_header(
+                                "Content-Disposition",
+                                'attachment; filename="Codex-Lens.csv"',
+                            )
+                            self.send_header("Cache-Control", "no-store")
+                            self.send_header("Content-Length", str(size))
+                            self.end_headers()
+                            shutil.copyfileobj(fp, self.wfile)
+                        return
+                    result = getattr(q, path)()
+                    if path == "query":
+                        if q.route == "quota":
+                            account = q.filters.get("account")
+                            result["quota"] = next(
+                                (
+                                    x
+                                    for x in m.quotas
+                                    if not account
+                                    or (x["account"] or "anonymous") == account
+                                ),
+                                None,
+                            )
+                        result = m.pages.response(
+                            result, body.get("previous"), body.get("client")
+                        )
+                    return self.reply(
+                        200, gzip.compress(encode(result), compresslevel=2), packed=True
+                    )
+            except (KeyError, ValueError, TypeError, OverflowError, RecursionError):
+                return self.reply(400)
+            except (OSError, sqlite3.DatabaseError):
+                return self.reply(503)
+        if path == "startup":
+            if m.startup is None:
+                return self.reply(403)
+            try:
+                n = int(self.headers.get("Content-Length", "0"))
+                if not 0 < n <= 128:
+                    raise ValueError()
+                enabled = json.loads(self.rfile.read(n))["enabled"]
+                if not isinstance(enabled, bool):
+                    raise ValueError()
+                m.startup = startup(enabled)
+                return self.reply(200, encode({"enabled": m.startup}))
+            except (KeyError, TypeError, ValueError):
+                return self.reply(400)
+            except OSError:
+                return self.reply(500)
         if path == "settings":
             try:
                 n = int(self.headers.get("Content-Length", "0"))
@@ -284,6 +478,8 @@ def get_lock(path):
 def launch():
     p = argparse.ArgumentParser()
     p.add_argument("--no-open", action="store_true")
+    p.add_argument("--background", action="store_true")
+    p.add_argument("--tray", action="store_true")
     p.add_argument("--idle", type=int, default=240)
     p.add_argument("--data", type=Path)
     p.add_argument("--home", action="append", type=Path)
@@ -292,6 +488,8 @@ def launch():
         "extra", nargs="*", type=Path, help="Additional local Codex home folders"
     )
     opts = p.parse_args()
+    if opts.background:
+        opts.no_open = True
     base = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
     roots = list(
         dict.fromkeys(
@@ -331,10 +529,40 @@ def launch():
         raise OSError("instance busy")
     with lock, http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler) as srv:
         m = srv.mon = Monitor(folder, roots)
-        srv.timeout = 0.4
+        if (
+            os.name == "nt"
+            and getattr(sys, "frozen", False)
+            and not (opts.home or opts.data or opts.extra)
+        ):
+            try:
+                m.startup = startup()
+            except OSError:
+                m.startup = None
+        if opts.background:
+            m.settings["background"] = True
+        m.desktop.keep = os.name == "nt" and (
+            not opts.no_open or opts.background or opts.tray
+        )
+        srv.timeout = 0.18 if m.desktop.keep else 0.4
         srv.prefix = "/" + secrets.token_urlsafe(24) + "/"
         srv.host = "127.0.0.1:" + str(srv.server_port)
         url = "http://" + srv.host + srv.prefix
+
+        def action(name):
+            if name in ("open", "quota"):
+                try:
+                    m.touch = time.monotonic()
+                    os.startfile(url + ("#quota" if name == "quota" else ""))
+                except OSError:
+                    m.recovered = "默认浏览器启动失败。"
+            elif name == "scan":
+                m.wake.set()
+            elif name == "exit":
+                m.stop.set()
+                m.wake.set()
+
+        m.desktop.callback = action
+        m.desktop.pump()
         worker = threading.Thread(target=m.scan, daemon=True)
         worker.start()
         try:
@@ -350,8 +578,12 @@ def launch():
                     webbrowser.open(url)
             while not m.stop.is_set():
                 srv.handle_request()
-                m.desktop.pump()
-                if opts.idle > 0 and time.monotonic() - m.touch > opts.idle:
+                m.desktop.pump(m.quotas)
+                if (
+                    opts.idle > 0
+                    and not m.settings["background"]
+                    and time.monotonic() - m.touch > opts.idle
+                ):
                     break
         finally:
             m.stop.set()
