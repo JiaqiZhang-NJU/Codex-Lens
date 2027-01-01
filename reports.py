@@ -483,7 +483,8 @@ class Report:
             **self.metadata(),
         )
 
-    def csv(self, fp):
+    def csv(self, fp, policy=None):
+        policy = policy or self.cfg
         search = self.route in ("projects", "sessions", "models") and bool(self.search)
         clause, args = self.where(True, search=search)
         source = "raw"
@@ -517,8 +518,8 @@ class Report:
                 )
                 price = f"{cost:.8f}"
             account = r["account"]
-            anon = self.cfg["anonymousExport"]
-            private = self.cfg["hideNames"] or anon
+            anon = self.cfg["anonymousExport"] or policy["anonymousExport"]
+            private = self.cfg["hideNames"] or policy["hideNames"] or anon
             label = (
                 "未知账号" if account == "anonymous" else "账号 " + account[:8].upper()
             )

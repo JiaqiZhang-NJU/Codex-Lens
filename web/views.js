@@ -205,7 +205,7 @@ function desktopView(v){
  <div class="preference"><div>匿名导出明细<small>去掉目录、账号、会话和轮次 ID，隐藏提供方及自定义模型名。时间只保留日期。</small></div>${toggle('anonymousExport',v.cfg.anonymousExport)}</div></section>
  <section class="card prose"><div class="head"><h2>本地备份与维护</h2><small>SQLite · 逐条索引</small></div>
  <div class="preference"><div>数据库与偏好<small>在数据目录的 backups 文件夹保存快照。备份含本地路径及用量，请妥善保管。恢复前自动备份当前状态。</small></div><div class="row wrap">${act('backups','恢复备份')}${act('backup','立即备份','btn primary')}</div></div>
- <div class="preference"><div>清理缓存<small>清除可重建的索引与汇总，再从现有日志重建并收缩数据库。保留原日志、设置和备份。</small></div>${act('clearCache','清理缓存','btn warn')}</div></section>`
+ <div class="preference"><div>清理缓存<small>先备份，再重建索引与汇总并收缩数据库。保留原日志、设置和备份。</small></div>${act('clearCache','清理缓存','btn warn')}</div></section>`
 }
 
 function settingsView(v){

@@ -195,7 +195,8 @@ async function sync(){
   if(!p.rev&&!revision){clearTimeout(scanTimer);scanTimer=setTimeout(sync,300)}
   if(dlg.open){pending=true;return}
   const pref=JSON.stringify(p.settings)!==JSON.stringify(v.cfg);
-  if(pref){v.cfg=p.settings;paintTheme()}
+  v.settingsVersion=p.settingsVersion;
+   if(pref){v.cfg=p.settings;paintTheme()}
   if(p.rev&&p.rev!==revision){
    const data=await request('data');
    if(stopped)return;
@@ -219,14 +220,16 @@ async function sync(){
  }finally{busy=false}
 }
 async function save(patch){
- const next={...v.cfg,...patch};
+ const changes=Object.fromEntries(Object.entries(patch).filter(([k,x])=>JSON.stringify(v.cfg[k])!==JSON.stringify(x)));
+ const before=Object.fromEntries(Object.keys(changes).map(k=>[k,v.cfg[k]]));
  const btn=dlg.querySelector('.primary');
  if(btn)btn.disabled=true;
  try{
-  await request('settings',next);v.cfg=next;paintTheme();setup();
+  const result=await request('settingsPatch',{version:v.settingsVersion,changes,before});
+  v.cfg=result.settings;v.settingsVersion=result.settingsVersion;paintTheme();setup();
   if(dlg.open)dlg.close();
   await render(true);toast('已保存')
- }catch{toast('设置未保存，请检查数据目录或连接')}
+ }catch(e){if(e.status===409){if(dlg.open)dlg.close();await sync();toast('另一个窗口已修改同一设置。未覆盖，请核对后重试。',6000)}else toast('设置未保存，请检查数据目录或连接')}
  finally{if(btn)btn.disabled=false}
 }
 function open(html){
@@ -331,7 +334,7 @@ async function desktopAction(a,x,btn){
   return open(modal('恢复本地备份',rows||'<p>还没有备份，可以先在数据与设置中创建。</p>',cancel))
  }
  if(a==='chooseBackup')return open(modal('恢复数据库与偏好',`<p>使用 ${name(x)} 的快照替换索引和偏好，恢复前会自动备份。保留原日志和本机增量。后台、通知、保留策略、定期备份及匿名导出设置不变。</p>`,cancel+act('restore','确认恢复','btn primary',x)));
- if(a==='clearCache')return open(modal('清理并重建缓存','<p>将重建索引并收缩数据库，按当前保留策略保留历史。建议先备份。原始日志不受影响。</p>',cancel+act('clearStorage','确认清理','btn warn')));
+ if(a==='clearCache')return open(modal('清理并重建缓存','<p>将重建索引并收缩数据库，按当前保留策略保留历史。操作前自动备份。原始日志不受影响。</p>',cancel+act('clearStorage','确认清理','btn warn')));
  if(['clearStorage','backup','restore'].includes(a)){
   await saveQueue;
   open(modal('正在处理本地数据','<p>请稍候。数据量较大时可能需要一些时间。</p>'));
@@ -339,7 +342,7 @@ async function desktopAction(a,x,btn){
    const result=await request(a==='clearStorage'?'clear':a,{id:x});
    if(a==='restore'){location.reload();return}
    if(a==='backup')return open(modal('备份完成',`<p>备份 ${name(result.id)} 已通过数据库完整性检查。</p><p><code>${v.cfg.hideNames?'已隐藏本地目录':esc(v.data.folder)+'/backups/'+esc(result.id)}</code></p>`,done));
-   close();await sync();toast('已从原始日志重建缓存')
+   close();await sync();toast(result.ok?'已备份并重建缓存':'存在来源异常或统计差异，请检查账本。')
   }catch{open(modal('本地操作未完成','<p>请检查备份完整性、剩余空间和数据目录权限。原始 Codex 日志未修改。</p>',done))}
  }
 }
@@ -351,7 +354,12 @@ async function handle(btn){
  if(a==='taskAll')return showTask({route:'tasks',task:x,fullScope:true});
  if(a==='taskPage')return showTask(v.detail.params,+x);
  if(a==='taskReload')return showTask({...v.detail.params,snapshot:undefined});
- if(a==='taskReport'){saveReport(v);toast('已生成任务分析报告');return}
+ if(a==='taskReport'){
+  const p=await request('pulse');
+  if(!v.detail?.data||!dlg.open)return;
+  const anonymous=v.cfg.anonymousExport||v.cfg.hideNames||p.settings.anonymousExport||p.settings.hideNames;
+  saveReport({...v,cfg:{...v.cfg,anonymousExport:anonymous}});toast(anonymous?'已生成匿名任务报告':'已生成任务分析报告');return
+ }
  if(a==='taskClear'){v.picked=new Set();v.pickNames={};paint();return}
  if(['taskEdit','taskMerge','taskSplit'].includes(a))return open(editTask(v,a,x,modal));
  if(a==='taskCommit'){
@@ -374,10 +382,12 @@ async function handle(btn){
  case 'theme':return save({theme:v.cfg.theme==='dark'?'light':'dark'});
  case 'privacy':return save({hideNames:!v.cfg.hideNames});
  case 'refresh':case 'rebuild':case 'forceRebuild':
-  if(a==='rebuild'&&v.data.stats.retained)return open(modal('重建现有日志的索引','<p>将从现有日志重建，并按当前保留策略处理历史。建议先备份。</p>',act('close','取消')+act('forceRebuild','继续重建','btn warn')));
+  if(a==='rebuild'&&v.data.stats.retained)return open(modal('重建现有日志的索引','<p>将从现有日志重建，并按当前保留策略处理历史。操作前自动备份。</p>',act('close','取消')+act('forceRebuild','继续重建','btn warn')));
   if(dlg.open)close();
   scanAt=Date.now();toast(a==='refresh'?'正在同步…':'正在重新读取全部历史…');
-  await request(a==='refresh'?'scan':'rebuild',{});scanTimer=setTimeout(sync,500);return;
+  if(a==='refresh'){await request('scan',{});scanTimer=setTimeout(sync,500);return}
+  scanAt=0;
+  {const t=await request('rebuild',{});await sync();toast(t.ok?'已备份并重建索引':'来源异常或统计不一致，请检查账本。操作前的备份已保留。',5500)}return;
  case 'exit':return open(modal('停止本地服务','<p>所有面板将断开连接。已保存的设置和本地索引会保留。</p>',act('close','取消')+act('stop','确认停止','btn warn')));
  case 'stop':
   await request('exit',{});stopped=true;clearTimeout(toastTimer);clearTimeout(scanTimer);close();

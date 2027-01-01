@@ -65,7 +65,13 @@ def health(idx):
     ).fetchone()
     integrity = db.execute("PRAGMA quick_check").fetchone()[0] == "ok"
     return dict(
-        ok=integrity and a == b == tasks and a[0] == c,
+        ok=integrity
+        and a == b == tasks
+        and a[0] == c
+        and not (idx.errors or idx.offline),
+        consistent=integrity and a == b == tasks and a[0] == c,
+        errors=len(idx.errors),
+        offline=len(idx.offline),
         integrity=integrity,
         rows=a[0],
         total=a[1],

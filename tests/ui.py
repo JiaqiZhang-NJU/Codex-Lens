@@ -606,8 +606,12 @@ def test(browser, tmp, root):
             assert get(url, "data")["stats"]["records"] == data["stats"]["records"] + 1
             assert get(url, "view")["sorts"]["sessions"] == "q"
             print("Backup, restoration, cache and saved view checked", flush=True)
-        click("rebuild")
-        page.wait_for_timeout(600)
+        with page.expect_response(
+            lambda r: r.url == url + "rebuild", timeout=180000
+        ) as response:
+            click("rebuild")
+        result = response.value
+        assert result.ok and result.json().get("safety"), result.status
         click("exit")
         click("stop")
         p.wait(timeout=20)

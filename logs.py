@@ -243,6 +243,40 @@ def tail_marker(fp, pos):
     return digest(fp.read(min(256, pos)))
 
 
+class ArchiveReader(io.RawIOBase):
+    """Read concatenated Zstandard frames, rejecting partial frames even at clean line boundaries."""
+
+    def __init__(self, fp):
+        self.fp = fp
+        self.frame = None
+        self.pending = b""
+        self.buf = memoryview(b"")
+        self.complete = False
+
+    def readable(self):
+        return True
+
+    def readinto(self, b):
+        while not self.buf:
+            data = self.pending or self.fp.read(2048)
+            self.pending = b""
+            if not data:
+                if self.frame is not None or not self.complete:
+                    raise OSError("Incomplete Zstandard archive")
+                return 0
+            if self.frame is None:
+                self.frame = zstandard.ZstdDecompressor().decompressobj()
+            self.buf = memoryview(self.frame.decompress(data))
+            if self.frame.eof:
+                self.pending = self.frame.unused_data
+                self.frame = None
+                self.complete = True
+        n = min(len(b), len(self.buf))
+        b[:n] = self.buf[:n]
+        self.buf = self.buf[n:]
+        return n
+
+
 def parse_file(path, prev, stat):
     """Continue only after a complete line with a verified prefix and tail."""
     packed = path.suffix == ".zst"
@@ -261,7 +295,7 @@ def parse_file(path, prev, stat):
         fp.seek(s["offset"])
         stream = (
             io.BufferedReader(
-                zstandard.ZstdDecompressor().stream_reader(fp, closefd=False),
+                ArchiveReader(fp),
                 buffer_size=256 * 1024,
             )
             if packed

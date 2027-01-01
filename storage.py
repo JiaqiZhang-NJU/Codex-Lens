@@ -200,7 +200,7 @@ class Index:
             self.db.execute("DELETE FROM " + table + " WHERE fid=?", (fid,))
 
     def ingest(self, path, st, prior, dirty):
-        s = logs.parse_file(path, prior, st)
+        s = logs.parse_file(path, None if self.reset else prior, st)
         sid = s["sid"]
         continuing = prior and s.pop("continued", False) and prior["sid"] == sid
         if not continuing:
@@ -280,18 +280,15 @@ class Index:
                         db.execute("DELETE FROM " + table)
                     self.files = {}
                 else:
-                    for path, s in list(self.files.items()):
-                        if path in found or (
-                            not s.get("imported") and self.retention == 0
-                        ):
-                            self.remove(s["fid"])
-                            del self.files[path]
-                        else:
-                            dirty[s["sid"]] = None
+                    # Reparse before replacing any source. A failed read keeps its old rows.
+                    for s in self.files.values():
+                        dirty[s["sid"]] = None
                     for table in ("calls", "samples"):
                         db.execute("UPDATE " + table + " SET hidden=0 WHERE hidden<>0")
-                for table in ("threads", "hourly", "task_hours", "state"):
+                for table in ("threads", "hourly", "task_hours"):
                     db.execute("DELETE FROM " + table)
+                if self.migrate or self.retention == 0:
+                    db.execute("DELETE FROM state WHERE k='restored'")
                 times.cache_clear()
                 changed = True
             missing = self.files.keys() - found.keys()
@@ -346,7 +343,8 @@ class Index:
             for path, st in found.items():
                 old = self.files.get(path)
                 if (
-                    not old
+                    self.reset
+                    or not old
                     or old["size"] != st.st_size
                     or old["mtime"] != st.st_mtime_ns
                 ):
@@ -366,7 +364,7 @@ class Index:
                     errors[path.name] = type(e).__name__
             if self.reset and self.setting("zone") != self.zone and dirty:
                 for path, s in self.files.items():
-                    if s.get("keptAt"):
+                    if s.get("keptAt") or path.name in errors:
                         rows = list(
                             db.execute(
                                 "SELECT rowid,t FROM calls WHERE fid=?", (s["fid"],)

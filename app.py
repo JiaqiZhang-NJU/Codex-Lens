@@ -64,6 +64,10 @@ def save_json(file, obj):
     tmp.replace(file)
 
 
+class Conflict(Exception):
+    pass
+
+
 class Monitor:
     def __init__(self, folder, roots):
         self.folder = folder
@@ -92,7 +96,7 @@ class Monitor:
         self.startup = None
         self.stop = threading.Event()
         self.wake = threading.Event()
-        self.force = False
+        self.settings_version = 1
         self.commands = SimpleQueue()
         self.lock = threading.Lock()
         self.progress = None
@@ -130,6 +134,7 @@ class Monitor:
                 startup=self.startup,
                 tray=self.desktop.icon is not None,
                 settings=self.settings,
+                settingsVersion=self.settings_version,
                 interval=INTERVAL,
             )
 
@@ -138,9 +143,39 @@ class Monitor:
         with self.lock:
             save_json(self.cfg, values)
             self.settings = values
+            self.settings_version += 1
             self.recovered = ""
             self.due = 0
         self.wake.set()
+
+    def patch_settings(self, body):
+        changes, before, version = body["changes"], body["before"], body["version"]
+        if (
+            not isinstance(changes, dict)
+            or not isinstance(before, dict)
+            or type(version) is not int
+            or changes.keys() != before.keys()
+        ):
+            raise ValueError()
+        with self.lock:
+            if version < 1 or version > self.settings_version:
+                raise Conflict()
+            if not changes.keys() <= self.settings.keys():
+                raise ValueError("unknown field")
+            if any(
+                self.settings[k] != before[k] and self.settings[k] != v
+                for k, v in changes.items()
+            ):
+                raise Conflict()
+            values = metrics.settings({**self.settings, **changes})
+            save_json(self.cfg, values)
+            self.settings = values
+            self.settings_version += 1
+            self.recovered = ""
+            self.due = 0
+            result = dict(settings=values, settingsVersion=self.settings_version)
+        self.wake.set()
+        return result
 
     def on_progress(self, n, total, count):
         if total > 2 or not self.revision:
@@ -171,7 +206,7 @@ class Monitor:
                         pass
                     self.snapshots.sweep(
                         clear=task in ("restore", "clear", "repair", "merge", "discard")
-                        or self.force
+                        or task == "rebuild"
                     )
                     if task in ("merge", "discard"):
                         self.pages.clear()
@@ -200,13 +235,13 @@ class Monitor:
                         )
                     if task == "discard":
                         response = ledger.discard(idx, body.get("id"))
-                    if task == "repair":
+                    if task in ("rebuild", "clear", "repair"):
                         response = {
                             "safety": maintenance.backup(
                                 idx, self.settings, self.view, auto=True
                             )
                         }
-                        self.force = True
+                        manual = True
                     if task == "backup":
                         response = {
                             "id": maintenance.backup(idx, self.settings, self.view)
@@ -216,16 +251,14 @@ class Monitor:
                             self.settings, self.view, safety = maintenance.restore(
                                 idx, body.get("id"), self.settings, self.view
                             )
+                            self.settings_version += 1
                         response = {"safety": safety}
                         self.pages.clear()
                         idx.close()
                         idx = storage.Index(self.roots, self.folder)
                         manual = True
-                    if task == "clear":
-                        self.force = True
                     idx.retention = self.settings["retention"]
-                    if self.force:
-                        self.force = False
+                    if task in ("clear", "repair", "rebuild"):
                         idx.clear()
                         self.pages.clear()
                     changed = False
@@ -292,7 +325,7 @@ class Monitor:
                             self.quotas = quotas
                             self.data = data
                             self.revision += 1
-                    if task == "repair":
+                    if task in ("repair", "rebuild", "clear"):
                         response.update(ledger.health(idx))
                     if time.monotonic() >= self.due:
                         self.due = time.monotonic() + 60
@@ -483,6 +516,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             "merge",
             "discard",
             "repair",
+            "rebuild",
             "forgetBackup",
             "csv",
             "view",
@@ -506,6 +540,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     "merge",
                     "discard",
                     "repair",
+                    "rebuild",
                     "forgetBackup",
                 ):
                     return self.reply(200, encode(m.maintain(path, body)))
@@ -527,7 +562,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             dir=m.folder,
                         ) as fp:
                             writer = io.TextIOWrapper(fp, encoding="utf8", newline="")
-                            count = q.csv(writer)
+                            with m.lock:
+                                policy = m.settings
+                            count = q.csv(writer, policy)
+                            with m.lock:
+                                if any(
+                                    m.settings[k] and not policy[k]
+                                    for k in ("hideNames", "anonymousExport")
+                                ):
+                                    writer.detach()
+                                    raise Expired()
                             writer.flush()
                             writer.detach()
                             size = fp.tell()
@@ -585,19 +629,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.reply(400)
             except OSError:
                 return self.reply(500)
-        if path == "settings":
+        if path in ("settings", "settingsPatch"):
             try:
                 n = int(self.headers.get("Content-Length", "0"))
                 if not 0 < n <= 4194304:
                     raise ValueError()
-                m.update(json.loads(self.rfile.read(n)))
-            except (TypeError, ValueError, OverflowError, RecursionError):
+                payload = json.loads(self.rfile.read(n))
+                if path == "settingsPatch":
+                    return self.reply(200, encode(m.patch_settings(payload)))
+                m.update(payload)
+            except Conflict:
+                return self.reply(409)
+            except (TypeError, KeyError, ValueError, OverflowError, RecursionError):
                 return self.reply(400)
             except OSError:
                 return self.reply(500)
-        elif path in ("scan", "rebuild"):
-            if path == "rebuild":
-                m.force = True
+        elif path == "scan":
             m.wake.set()
         elif path == "exit":
             m.stop.set()

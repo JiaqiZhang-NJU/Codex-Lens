@@ -76,10 +76,10 @@ export async function bookAction(a,x,ctx){
  if(a==='health'){
    wait('正在核对账本');
    const t=await request('health',{});
-   return open(modal(t.ok?'完整性检查通过':'统计需要修复',`<p>数据库自检${t.integrity?'通过':'异常'}。共 ${num(t.rows)} 条调用，明细 ${num(t.total)} Token，小时汇总 ${num(t.hourly)} Token，任务汇总 ${num(t.tasks)} Token。会话计数 ${num(t.sessions)} 条。</p><p>修复会先创建备份，再重建汇总和索引。</p>`,back+button('repair','备份并修复')))
+   return open(modal(t.ok?'完整性检查通过':t.consistent?'来源不完整':'统计需要修复',`<p>来源读取异常 ${t.errors} 份，目录离线 ${t.offline} 个。数据库自检${t.integrity?'通过':'异常'}。共 ${num(t.rows)} 条调用，明细 ${num(t.total)} Token，小时汇总 ${num(t.hourly)} Token，任务汇总 ${num(t.tasks)} Token。会话计数 ${num(t.sessions)} 条。</p><p>修复会先创建备份，再重建汇总和索引。</p>`,back+button('repair','备份并修复')))
  }
  if(a==='repair')return confirm('修复账本','将先备份当前数据，再从日志和保留的历史记录重建统计。','confirmRepair');
- if(a==='confirmRepair'){wait('正在重建');const t=await request('repair',{});return show(t.ok?'修复与复核完成':'仍有不一致','操作前的备份已保留。')}
+ if(a==='confirmRepair'){wait('正在重建');const t=await request('repair',{});return show(t.ok?'修复与复核完成':'未能完整复核',(t.errors||t.offline?'存在读取异常或来源离线。已保留上次可用记录。':'')+'操作前的备份已保留。')}
  if(a==='history'){
    await refresh();
    const rows=vault.history.map((s,i)=>`<div class="preference"><div>${c.hideNames?'记录 '+(i+1):esc(s.project||'未记录项目')}<small>${s.imported?'导入':'保留'} · ${time(s.saved,true)} · ${s.n} 条源记录 ${c.hideNames?'':esc(s.sid.slice(-10))}</small></div>${button('discard','删除',s.key)}</div>`);
