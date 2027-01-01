@@ -1,10 +1,10 @@
 # Codex Lens
 
-Windows 上的本地 Codex 用量面板 · v1.7.0
+Windows 上的本地 Codex 用量面板 · v1.8.0
 
 按任务、项目、模型或会话追踪 Token 消耗，从趋势图查看单次调用，还可以导出 CSV。程序只读取本机可用的 Codex 记录，不需要 API Key。
 
-[下载 Windows x64 稳定版](https://jqzhang.top/codex-lens/downloads/latest/CodexLens.exe) · [网站与预算试算](https://jqzhang.top/codex-lens/) · [校验文件](https://jqzhang.top/codex-lens/downloads/v1.7/SHA256SUMS.txt) · [反馈问题](https://github.com/JiaqiZhang-NJU/Codex-Lens/issues)
+[下载 Windows x64 稳定版](https://jqzhang.top/codex-lens/downloads/latest/CodexLens.exe) · [网站与预算试算](https://jqzhang.top/codex-lens/) · [校验文件](https://jqzhang.top/codex-lens/downloads/v1.8/SHA256SUMS.txt) · [反馈问题](https://github.com/JiaqiZhang-NJU/Codex-Lens/issues)
 
 双击 **CodexLens.exe**，面板会在默认浏览器中打开。首次运行会建立本地索引，无需安装 Python、Node.js 或浏览器插件。若要从源码运行，请看文末的构建步骤。
 
@@ -18,6 +18,10 @@ Windows 上的本地 Codex 用量面板 · v1.7.0
 这是独立开发的工具，与 OpenAI 官方用量页面分开运行。提交问题时，请勿上传原始会话日志、索引数据库或含个人信息的截图。
 
 [更新记录](CHANGELOG.md) · [开发路线](ROADMAP.md) · [GitHub 发布页](https://github.com/JiaqiZhang-NJU/Codex-Lens/releases)
+
+## v1.8 的变化
+
+「额度管理」新增联合预算、真实预测记录、模型比较和区间覆盖率。本机记录与历史回测单独展示。数据不足时只报告样本和限制。[算法、回测与使用说明](docs/adaptive.md)
 
 ## v1.7 的变化
 

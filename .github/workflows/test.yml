@@ -28,6 +28,7 @@ jobs:
       - run: node --experimental-default-type=module tests/calc.mjs
       - run: python tests/backtest.py
       - run: python tests/backtest.py --independent
+      - run: python tests/compare.py --independent
       - run: python build.py
       - run: python tests/recovery_exe.py dist/CodexLens.exe
       - run: python -m pip install playwright
@@ -38,3 +39,4 @@ jobs:
       - run: python tests/task_ui.py dist/CodexLens.exe
       - run: python tests/safety_ui.py dist/CodexLens.exe
       - run: python tests/vault_ui.py dist/CodexLens.exe
+      - run: python tests/predictions_ui.py dist/CodexLens.exe

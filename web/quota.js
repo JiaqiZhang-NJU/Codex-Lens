@@ -1,3 +1,4 @@
+import {evidence} from './evidence.js';
 import {personal} from './personal.js';
 import {accountLabel,day,DAY,HOUR} from './calc.js';
 import {esc,icon,act,empty,select,segment,dot,ring,linePlot,table,time,duration,windowName,num,short} from './widgets.js';
@@ -53,10 +54,11 @@ function management(v){
  <div class="head"><h2>消耗速度</h2><small>每小时消耗的百分点</small></div>
  <div class="paceGrid">${speeds}</div>
  <p class="muted">估计活跃 ${decimal(w.active)} 小时，休息或缺少记录 ${decimal(Math.max(0,w.elapsed-w.active))} 小时。${forecast?forecast+'。':''}</p></section>
+ ${evidence(v,w,live)}
  ${personal(v,w,live,fresh)}
  <section class="card quotaPanel"><div class="head"><h2>本周期已用额度</h2><small>${dot(0)}实测　${dot(2)}综合预测</small></div>
  ${linePlot(w.series,w.reset-w.minutes*60000,w.reset,w.reset,w.used,live?w.end:0,live?w.curve:null)}
- <div class="head scenario"><span>耗尽区间　<b>${horizon}</b></span><span>理论剩余　<b>${live&&w.tokens?'约 '+short(w.tokens)+' Token':'—'}</b></span></div>
+ <div class="head scenario"><span>快慢情景　<b>${horizon}</b></span><span>理论剩余　<b>${live&&w.tokens?'约 '+short(w.tokens)+' Token':'—'}</b></span></div>
  <details><summary>用量变动记录 · ${num(w.count)} 次采样</summary><div class="samples">${table(['采样时间','已用','剩余'],w.series.slice().reverse().map(([ts,u])=>`<tr><td>${time(ts,true)}</td><td>${u}%</td><td>${+(100-u).toFixed(2)}%</td></tr>`),'quotaRows')}</div></details>
  </section>
  <section class="card prose"><div class="head"><h2>近期周期对比</h2><small>同一账号、套餐和窗口</small></div>
@@ -64,7 +66,7 @@ function management(v){
  <p>末次快照可能早于重置时间。相邻快照间隔不超过 15 分钟计为活跃，缺少记录的时段无法判断是否在使用其他设备。</p></section>
  <section class="card prose"><h2>预测口径</h2>
  <p>额度只跟随账号。${q.limited?'当前账号的密集采样已限制为最近 50,000 条。统计总量不受影响。':''}每天的建议值为剩余额度除以剩余天数，不足一天按一天。今日已用只计算本窗口内可观测的变化，缺少午夜基线时显示下限。多台设备、整数取整或用量回补会影响差额。</p>
- <p>至少 3 次采样、2 个百分点的变化，长窗口跨度至少 30 分钟，短窗口至少 10 分钟。综合近期速度、周期均速与历史同期。短周期按启动后的时段学习，长周期按本地小时学习，工作日和周末分别拟合。快慢情景仅供试算。快照超过 6 小时、重置或缺少样本时暂停外推。</p>
+ <p>至少 3 次采样、2 个百分点的变化，长窗口跨度至少 30 分钟，短窗口至少 10 分钟。按独立周期的历史误差选择模型，结合近期速度、周期均速、活动强度与同期进度。短周期按启动后的时段学习，长周期按本地小时学习，工作日和周末分别拟合。快慢情景仅供试算。快照超过 6 小时、重置或缺少样本时暂停外推。</p>
  <p>剩余 Token 依据同一账号的本机 GPT 主会话和子智能体 Token 与额度变化的比例估算，排除明确的 API、其他提供方和自动审批。不同模型与缓存比例会改变消耗。理论容量仅供参考。</p></section>`
 }
 

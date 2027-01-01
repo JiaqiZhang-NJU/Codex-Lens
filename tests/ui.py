@@ -519,8 +519,8 @@ def test(browser, tmp, root):
                 flush=True,
             )
         assert page.locator(".qmetrics").count() >= 1
-        page.locator("details summary").first.click()
-        assert page.locator(".samples").first.is_visible()
+        page.locator("details:has(.samples) > summary").first.click()
+        expect(page.locator(".samples").first).to_be_visible()
         page.set_viewport_size({"width": 390, "height": 844})
         check_layout(page, 390)
         page.set_viewport_size({"width": 1440, "height": 1000})

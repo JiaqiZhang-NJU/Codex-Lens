@@ -11,6 +11,8 @@ import zstandard
 
 import logs
 import metrics
+import adaptive
+import journal
 
 SCHEMA = 4
 FIELDS = "t,model,effort,tier,i,c,w,o,q,turn,derived,provider,account,billing,path"
@@ -630,7 +632,7 @@ class Index:
         cache = self.setting("quotas")
         if cache is not None:
             cached = json.loads(cache)
-            if all(
+            if all(q.get("generation") == 18 for q in cached) and all(
                 "time" in w and ("validation" in w or w.get("invalid"))
                 for q in cached
                 for w in q["windows"]
@@ -638,10 +640,19 @@ class Index:
                 return cached
         # Limit the working set to one account and the history relevant to its forecast.
         reports = []
+        journal_key = "issuedForecasts"
+        try:
+            entries = json.loads(self.setting(journal_key) or "[]")
+            if not isinstance(entries, list) or any(
+                not isinstance(x, dict) or x.get("v") != 1 for x in entries
+            ):
+                raise ValueError()
+        except (ValueError, TypeError):
+            entries = []
         for account, latest in self.db.execute(
             "SELECT account,max(t) FROM samples WHERE hidden=0 GROUP BY account"
         ):
-            cutoff = latest - 42 * 86400000
+            cutoff = latest - 180 * 86400000
             samples = [
                 (t, p, json.loads(w), account)
                 for t, p, w in self.db.execute(
@@ -654,13 +665,23 @@ class Index:
             if limited:
                 samples.pop()
             samples.reverse()
-            q = metrics.forecast(samples, self.observed)
+            signals = adaptive.from_db(self.db, account, cutoff)
+            q = metrics.forecast(samples, self.observed, signals)
             if q:
+                q["generation"] = 18
+                now = int(time.time() * 1000)
+                try:
+                    journal.update(entries, q, samples, now)
+                except (ValueError, KeyError, TypeError, IndexError, OverflowError):
+                    # Discard invalid derived state from a foreign cache, never the call ledger.
+                    entries = []
+                    journal.update(entries, q, samples, now)
                 q["limited"] = limited
                 reports.append(q)
         reports.sort(key=lambda q: -q["time"])
         with self.db:
             self.put("quotas", dumps(reports))
+            self.put(journal_key, dumps(entries))
         return reports
 
     def snapshot(self):

@@ -378,3 +378,18 @@ input.taskPick{padding:0;width:16px;height:16px;accent-color:var(--blue);cursor:
 #sourceRows .btn{flex:none}.bookRow{gap:10px}.bookRow .bookTools{justify-content:flex-end}.bookRow .bookTools .btn{font-size:12px;padding:6px 10px}
 @media(max-width:740px){.fieldGrid,.deltaGrid{grid-template-columns:repeat(2,minmax(0,1fr))}.bookRow,.dlgFoot{flex-wrap:wrap}.bookRow .bookTools{justify-content:flex-start}.dlgFoot{padding:12px;gap:6px}.sourceTools input[type=search]{flex-basis:100%}}
 @media(max-width:460px){.fieldGrid{grid-template-columns:1fr}.deltaGrid strong{font-size:14px}.changeSummary{padding:10px}.dlgFoot .btn{font-size:12px;padding:6px 10px}}
+
+/* Two quota windows, historical replay and issued forecasts */
+.evFacts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:14px 0}
+.evFacts>div{background:var(--bg);border-radius:11px;padding:14px 16px;display:flex;flex-direction:column;gap:4px}
+.evFacts b{font-size:18px;line-height:1.6;overflow-wrap:anywhere}
+.eTabs,.confidenceBar{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.eTabs .btn{font-size:13px;border-radius:8px;padding:0 12px;min-height:32px}
+.confidenceBar{justify-content:end}.confidenceBar>span{width:80px;height:6px;background:var(--track);border-radius:4px;overflow:hidden}
+.confidenceBar i{display:block;height:100%;background:var(--blue);border-radius:4px}.evDetails{margin:16px 0}
+#accuracy .head,#combined .head,#trajectory .head{flex-wrap:wrap;gap:10px}
+#accuracy .head+.head{margin-top:12px}.journalRows small{display:block;margin-top:3px}
+#accuracy .tablebox{max-height:300px;overflow:auto}#accuracy .tablebox thead{position:sticky;top:0;background:var(--card);z-index:1}
+@media(max-width:1150px){.evFacts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){.evFacts{gap:8px}.evFacts>div{padding:10px 12px}.evFacts b{font-size:15px}.eTabs .btn{font-size:12px;padding:0 8px}.evFacts small{font-size:11px}}
+@media(max-width:365px){.evFacts{grid-template-columns:1fr}.evFacts>div{gap:2px}.eTabs{gap:4px}}

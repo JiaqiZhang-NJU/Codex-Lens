@@ -459,6 +459,7 @@ async function handle(btn){
  case 'export':return download();
  case 'exportReport':return download(true);
  case 'exportDetail':return download(false,true);
+ case 'quotaScene':case 'forecastHorizon':case 'forecastSet':v[a]=x;paint();return;
  case 'window':v.window=x;break;
  case 'budget':return open(modal('预算与提醒',preferenceForm(v),act('close','取消')+act('saveBudget','保存设置','btn primary')));
  case 'saveBudget':{

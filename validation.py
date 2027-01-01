@@ -133,7 +133,7 @@ def habits(series, past):
 def diagnostics(w, series, previous):
     now, used = series[-1]
     past = [(r, s) for r, s in previous if r <= now and len(s) >= 2 and s[-1][0] <= r]
-    w["validation"] = report = review(w["minutes"], past, w)
+    w["validation"] = report = w.get("validation") or review(w["minutes"], past, w)
     w["hours"] = habits(series, past)
     w["mode"] = "待观察"
     w["confidence"] = "暂无"

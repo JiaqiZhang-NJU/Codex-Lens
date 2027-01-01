@@ -65,3 +65,17 @@ assert.equal(planned.ceiling.toFixed(2),'5.57');
 assert.equal(simulate(37,5.75,0,5).balance,37);
 assert.equal(simulate(37,5.75,3,5).gap,0);
 console.log('Quota scenarios, reserve targets and hourly/day budget simulation verified.');
+
+import {allowance} from '../web/evidence.js';
+const jShort={minutes:300,used:42,time:now,reset:now+2*HOUR,short:18,slope:1,end:now+2*HOUR};
+const jWeek={minutes:10080,used:63,time:now,reset:now+138*HOUR,short:1.5,slope:1,end:now+40*HOUR};
+const paired=allowance([jShort,jWeek],now,'normal');
+assert.equal(paired.a,24);
+assert.equal(paired.b.toFixed(2),'0.94');
+assert.equal(paired.scale,Math.min(paired.a/18,paired.b/1.5));
+assert.equal(allowance([jShort],now,'normal'),null);
+assert.equal(allowance([jShort,jWeek],jShort.reset,'normal'),null);
+assert.equal(allowance([jShort,{...jWeek,time:now-7*HOUR}],now,'normal'),null);
+assert.equal(allowance([{...jShort,used:95},jWeek],now,'heavy').scale,0);
+assert.equal(allowance([jShort,{...jWeek,slope:null}],now,'light').scale,null);
+console.log('Joint allowance, binding window, missing, stale and exhausted scenarios checked.');

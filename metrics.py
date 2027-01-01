@@ -6,6 +6,7 @@ import policy
 import re
 import pace
 import forecasting
+import adaptive
 import validation
 
 # Input excluding reads/writes, cache read, output. Source links in README.
@@ -112,7 +113,7 @@ def observed(sessions, first, now, account):
     )
 
 
-def forecast(samples, sessions):
+def forecast(samples, sessions, signals=None):
     if not samples:
         return None
     samples = sorted(samples, key=lambda r: r[0])
@@ -140,8 +141,14 @@ def forecast(samples, sessions):
                 report["windows"].append(win)
             continue
         series = items[-1][1]
-        win = forecasting.analyze(series, minutes, reset, items[:-1])
-        validation.diagnostics(win, series, items[:-1])
+        past = adaptive.distinct(items[:-1], observed_at)
+        win = forecasting.analyze(series, minutes, reset, past)
+        if minutes in (300, 10080):
+            pool = adaptive.fit(minutes, past, signals)
+            pool.predict(win, series)
+        validation.diagnostics(win, series, past)
+        if "adaptive" in win and len(past) < 8 and win["confidence"] != "暂无":
+            win["confidence"] = "有限"
         win["time"] = observed_at
         if win["slope"]:
             seen = observed(sessions, series[0][0], observed_at, account)

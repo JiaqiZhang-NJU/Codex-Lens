@@ -57,8 +57,8 @@ export function personal(v,w,live,fresh){
  const evidence=prob==null?'同档样本不足，暂不显示概率':'按 '+r.peers+' 个同档周期校准';
  const score=s=>s.n+' / '+s.total+' 个目标有实测';
  return `<section class="card quotaPanel personal" id="personal">
- <div class="head"><h2>个人使用节奏</h2><small>${esc(w.mode)} · 采样覆盖 ${Math.round(w.coverage*100)}% · 个人模型权重 ${Math.round(w.weight*100)}%</small></div>
- <div class="quotaFacts">${compact('提前耗尽风险',risk+(live&&prob!=null?' · '+prob+'%':''),live?evidence:'等待近期有效预测')+compact('预测可信度',live?w.confidence:'暂无','参考历史误差及采样覆盖')+compact('一小时平均误差',error(r.one),score(r.one))+compact('三小时平均误差',error(r.three),score(r.three))}</div>
+ <div class="head"><h2>个人使用节奏</h2><small>${esc(w.mode)} · 采样覆盖 ${Math.round(w.coverage*100)}% · 历史模型权重 ${Math.round(w.weight*100)}%</small></div>
+ <div class="quotaFacts">${compact('提前耗尽风险',risk+(live&&prob!=null?' · '+prob+'%':''),live?evidence:'等待近期有效预测')+compact('预测可信度',live?w.confidence:'暂无','参考历史误差及采样覆盖')+compact('回测一小时平均误差',error(r.one),score(r.one))+compact('回测三小时平均误差',error(r.three),score(r.three))}</div>
  ${live?`<div class="profiles">${w.scenarios.map(({scale,left,end},i)=>compact(['保守','常规','高强度'][i]+' · '+Math.round(scale*100)+'% 速度',end&&end<w.reset?time(end)+' 耗尽':'剩余 '+pct(left),'按当前快照推算至重置')).join('')}</div>`:'<p class="muted">当前样本不足、额度耗尽或预测失效，已暂停情景推算。</p>'}
  ${planner(v,w,fresh)}
  </section><section class="card quotaPanel personal">

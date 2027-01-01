@@ -42,6 +42,7 @@ ASSETS = {
     "discretion.js": ("discretion.js", "text/javascript"),
     "sealed.js": ("sealed.js", "text/javascript"),
     "ledger.js": ("ledger.js", "text/javascript"),
+    "evidence.js": ("evidence.js", "text/javascript"),
     "personal.js": ("personal.js", "text/javascript"),
     "tasks.js": ("tasks.js", "text/javascript"),
     "quota.js": ("quota.js", "text/javascript"),
