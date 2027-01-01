@@ -1,3 +1,4 @@
+import {protect} from './sealed.js';
 import {$,esc,act,num,time,select,table} from './widgets.js';
 import {modal} from './views.js';
 import {accountLabel,day} from './calc.js';
@@ -9,25 +10,77 @@ const back=button('vault','返回账本'), cancel=button('close','取消');
 const when=x=>esc(x.slice(0,4)+'-'+x.slice(4,6)+'-'+x.slice(6,8)+' '+x.slice(9,11)+':'+x.slice(11,13)+':'+x.slice(13,15));
 const textInput=(key,val,ph)=>`<input type="text" maxlength="64" data-name="${esc(key)}" value="${esc(val||'')}" placeholder="${esc(ph)}">`;
 let vault, group='project';
+
+const maneuvers={merge:'合并备份',restore:'恢复备份',discard:'移除历史',clear:'收缩数据库',rebuild:'重建索引',repair:'备份并修复',retrySource:'重新读取来源'};
+function differences(r){
+ if(!r)return '<p>尚无维护记录</p>';
+ const fields={rows:'有效调用',total:'总 Token',sessions:'会话',tasks:'已归属任务',samples:'额度样本'};
+ return `<section class="changeSummary"><div class="head"><b>${maneuvers[r.action]} · ${time(r.at,true)}</b><span class="pill">${r.installed?'已完成':'未替换账本'}</span></div>
+ <div class="deltaGrid">${Object.entries(fields).map(([k,label])=>{
+   const a=r.before[k],b=r.after[k],delta=b-a;
+   return `<div><small>${label}</small><strong>${num(b)}</strong><small>原 ${num(a)} · ${delta?(delta>0?'+':'')+num(delta):'无变化'}</small></div>`
+ }).join('')}</div>
+ ${r.installed?'':'<p>上方展示临时库的核对结果。'+(r.loss?'检测到调用或用量下降。':'存在来源异常或汇总不一致。')+'已保留原账本。</p>'}</section>`
+}
+function recoveryLog(){
+ const last=vault.recent.find(r=>r.installed);
+ const undo=last&&vault.backups.some(b=>b.id===last.safety);
+ return modal('维护记录',`<section class="book"><p>仅保存最近八次操作。每项展示操作后数值，下方为原值与增减量。回退会先备份当前账本，恢复快照后重新扫描本机日志。</p>
+ ${last?`<div class="bookTools">${undo?button('chooseBackup','撤销最近一次'+maneuvers[last.action],last.safety):'上次操作的备份已移除'}</div>`:''}
+ ${vault.recent.map(differences).join('')||'<p>尚未进行账本维护。</p>'}</section>`,back,true)
+}
+function inspect(data,open,query='',only=false,page=1){
+ const draw=()=>{
+  const list=(only?data.items.slice(0,data.issues):data.items).filter(o=>(o.name+' '+o.state+' '+o.error).toLowerCase().includes(query.toLowerCase()));
+  const pages=Math.max(1,Math.ceil(list.length/8));
+  page=Math.min(page,pages);
+  const items=list.slice((page-1)*8,page*8).map(o=>`<div class="preference bookRow"><div class="sourceName"><span class="pill">${o.state}</span> ${esc(o.name)}
+   <small>${num(o.n)} 条源记录 · ${num(o.bad)} 条解析异常 ${esc(o.error)}</small></div>${o.available?button('retryOne','重新读取',o.id):'<small>等待来源</small>'}</div>`).join('');
+  $('#sourceRows').innerHTML=(items||'<p>没有符合条件的来源。</p>')+`<div class="pager"><small>${list.length} 份 · ${page} / ${pages}</small><div class="row"><button class="btn" id="prevSource" ${page===1?'disabled':''}>上一页</button><button class="btn" id="nextSource" ${page===pages?'disabled':''}>下一页</button></div></div>`;
+  $('#prevSource').onclick=()=>{page--;draw()};
+  $('#nextSource').onclick=()=>{page++;draw()}
+ };
+ open(modal('数据异常中心',`<section class="book"><div class="bookStats"><div><small>全部来源</small><b>${num(data.items.length)} 份</b></div><div><small>需要检查</small><b>${data.issues} 份</b></div><div><small>保留或已导入</small><b>${data.items.filter(o=>o.stored).length} 份</b></div></div>
+ <p>异常来源优先列出。源记录含重复项。重新读取只扫描选中日志并校验结果，失败时保留原账本。</p></section>
+ <div class="sourceTools"><input type="search" id="sourceQuery" placeholder="搜索来源、状态或异常类型" aria-label="搜索来源"><label><input type="checkbox" id="onlyFaults"> 只看异常</label></div>
+ <div id="sourceRows"></div>`,back+button('health','检查完整性'),true));
+ $('#sourceQuery').oninput=e=>{query=e.target.value.trim();page=1;draw()};
+ $('#onlyFaults').onchange=e=>{only=e.target.checked;page=1;draw()};
+ draw()
+}
+
+let lockedFile;
+function passwordScreen(open,id){
+ const save=id!=='';
+ const body=`<section class="book">
+ <p>${save?'用 AES-256-GCM 加密导出的备份。口令至少 10 个字符，遗失后无法找回。压缩包最大 512 MiB。':'仅打开可信备份。解密后将在本机保存一份未加密的副本，之后才可演练、合并或恢复。'}</p>
+ <div class="bookFields"><label>备份口令<input id="secret" type="password" autocomplete="new-password" maxlength="512"></label>${save?'<label>再次输入<input id="secretAgain" type="password" autocomplete="new-password" maxlength="512"></label>':''}</div>
+ <small>口令只在当前浏览器中处理。程序不会加密现有数据库、定期备份或原始日志。</small></section>`;
+ open(modal(save?'导出加密备份':'解锁备份',body,cancel+main(save?'saveLocked':'openLocked',save?'加密并下载':'解锁并导入',id)));
+ $('#secret').focus()
+}
+
 function library(v){
  const c=v.cfg;
  const scheduled=vault.backups.filter(b=>b.scheduled).length;
- const stats=[['账本大小',mib(vault.db)],['所有备份',mib(vault.backupSize)],['临时事务文件',mib(vault.wal)]];
+ const stats=[['账本大小',mib(vault.db)],['所有备份',mib(vault.backupSize)],['磁盘可用',mib(vault.free)]];
  const selects=[
  ['原文件移除后','retention',{'-1':'长期保留',30:'保留 30 天',90:'保留 90 天',365:'保留 365 天',0:'随原文件移除'}],
  ['定期备份','schedule',{off:'关闭',daily:'每天',weekly:'每周'}]
  ];
  return modal('历史账本',`<section class="book">
  <div class="bookStats">${stats.map(([k,t])=>`<div><small>${k}</small><b>${t}</b></div>`).join('')}</div>
- <div class="bookTools">${button('history','历史记录 · '+num(vault.history.length))}${button('health','检查完整性')}${button('backupList','备份管理 · '+num(vault.backups.length))}</div>
+ <div class="bookTools">${button('inspect','数据异常中心 · '+vault.problems)}${button('changes','维护记录与回退')}${button('history','历史记录 · '+num(vault.history.length))}${button('health','检查完整性')}${button('backupList','备份管理 · '+num(vault.backups.length))}</div>
+ ${vault.recent.length?differences(vault.recent[0]):''}
+ <div class="spaceLine"><small>数据库可回收 ${mib(vault.reclaim)} · 事务文件 ${mib(vault.wal)} · 重建建议预留 ${mib(vault.db*4+33554432)}</small>${button('clearCache','收缩数据库')}</div>
  <h3>保留策略</h3><div class="bookFields">
  ${selects.map(([l,k,items])=>`<div class="bookSelect">${l}${select(k,items,String(c[k]),l)}</div>`).join('')}
  <label>最多保留几份<input type="number" id="copies" min="1" max="30" required value="${c.copies}"></label>
  <label>备份容量上限（MiB）<input type="number" id="maxMiB" min="32" max="102400" required value="${c.maxMiB}"></label></div>
  <p>保留天数从检测到文件消失时算起。目录离线或手动导入的记录单独保留。缩短期限会在后续扫描中清除到期的历史，建议先备份。</p>
  <p>程序运行期间检查备份周期，错过周期后首次启动时补一份。数量和空间上限只适用于定期快照（当前 ${scheduled} 份），不清理手动、导入和操作前的备份。</p>
- <h3>迁移到另一台电脑</h3><p>先创建备份，再从备份管理导出 ZIP。导入只保存通过校验的副本，确认后才会合并或恢复。请仅使用可信的本机备份，文件含未加密的个人元数据。</p>
- <div class="bookTools">${button('backup','立即备份')}${button('pickZip','导入备份 ZIP')}<input id="zip" type="file" accept=".zip" hidden></div></section>`,cancel+main('saveBook','保存策略'),true)
+ <h3>迁移到另一台电脑</h3><p>先创建备份，再从备份管理导出 ZIP。导入只保存通过校验的副本，确认后才会合并或恢复。备份含路径、用量、账号代号、标签及偏好，不含对话正文。可选择加密导出，常规 ZIP 和本机副本均为明文。请只导入可信文件。</p>
+ <div class="bookTools">${button('backup','立即备份')}${button('pickZip','导入 ZIP 或加密备份')}<input id="zip" type="file" accept=".zip,.clens" hidden></div></section>`,cancel+main('saveBook','保存策略'),true)
 }
 
 function labels(v){
@@ -53,7 +106,7 @@ function calendar(v,model){
  ${rows.length?table(['生效日期','输入','缓存','输出',''],rows,'priceLog'):'<p>此模型尚未设置分段单价。</p>'}</section>`,cancel+main('saveDate','保存价格'),true)
 }
 
-export const bookActions=new Set('vault saveBook setBook history discard confirmDiscard health repair confirmRepair backupList exportZip removeZip deleteZip pickZip importZip merge confirmMerge calendar saveDate deleteDate labels labelType saveLabels anonymousExport'.split(' '));
+export const bookActions=new Set('inspect changes retryOne confirmRetry drill secure saveLocked openLocked vault saveBook setBook history discard confirmDiscard health repair confirmRepair backupList exportZip removeZip deleteZip pickZip importZip merge confirmMerge calendar saveDate deleteDate labels labelType saveLabels anonymousExport'.split(' '));
 export async function bookAction(a,x,ctx){
  const {v,open,request,options,save,toast,sync,close}=ctx;
  const c=v.cfg;
@@ -63,7 +116,23 @@ export async function bookAction(a,x,ctx){
  const confirm=(t,p,f)=>open(modal(t,`<p>${p}</p>`,back+act(f,'确认'+t,'btn warn',x)));
  const refresh=async()=>{vault=await request('vault',{})};
  try{
- if(a==='anonymousExport')return save({anonymousExport:!c.anonymousExport});
+ if(a==='changes'){await refresh();return open(recoveryLog())}
+ if(a==='inspect')return inspect(await request('sources',{}),open);
+ if(a==='retryOne')return confirm('重新读取','先创建备份，再对选中的单份来源进行完整读取和差异校验。','confirmRetry');
+ if(a==='confirmRetry'||a==='confirmRepair'){
+   wait('正在验证临时账本');
+   const t=await request(a==='confirmRetry'?'retrySource':'repair',{id:x});
+   return open(modal(t.ok?'已完成读取与复核':'校验未通过，已保留原账本',differences({...t,action:a==='confirmRetry'?'retrySource':'repair',at:Date.now()})+'<p>操作前的安全备份已保留。</p>',back+button('inspect','查看来源'),true))
+ }
+ if(a==='drill'){
+   wait('正在演练恢复');
+   const t=await request('drill',{id:x});
+   const s=t.restored;
+   return open(modal(t.ok?'恢复演练通过':'未通过恢复演练',`<p>已在临时目录还原备份并核对文件、数据库和统计汇总。当前账本和设置未被替换。</p>
+   <div class="bookStats"><div><small>有效调用</small><b>${num(s.rows)}</b></div><div><small>总 Token</small><b>${num(s.total)}</b></div><div><small>会话 / 任务</small><b>${num(s.sessions)} / ${num(s.tasks)}</b></div></div><p>仅验证备份自身能否恢复，不代表原始日志完整。</p>`,button('backupList','返回备份管理')+ok,true))
+ }
+ if(a==='secure')return passwordScreen(open,x);
+ if(a==='anonymousExport')return c.privateMode?toast('请先关闭统一隐私模式'):save({anonymousExport:!c.anonymousExport});
  if(a==='vault'){await refresh();return open(library(v))}
  if(a==='saveBook'){
    if(!$('#copies').reportValidity()||!$('#maxMiB').reportValidity())return;
@@ -79,7 +148,7 @@ export async function bookAction(a,x,ctx){
    return open(modal(t.ok?'完整性检查通过':t.consistent?'来源不完整':'统计需要修复',`<p>来源读取异常 ${t.errors} 份，目录离线 ${t.offline} 个。数据库自检${t.integrity?'通过':'异常'}。共 ${num(t.rows)} 条调用，明细 ${num(t.total)} Token，小时汇总 ${num(t.hourly)} Token，任务汇总 ${num(t.tasks)} Token。会话计数 ${num(t.sessions)} 条。</p><p>修复会先创建备份，再重建汇总和索引。</p>`,back+button('repair','备份并修复')))
  }
  if(a==='repair')return confirm('修复账本','将先备份当前数据，再从日志和保留的历史记录重建统计。','confirmRepair');
- if(a==='confirmRepair'){wait('正在重建');const t=await request('repair',{});return show(t.ok?'修复与复核完成':'未能完整复核',(t.errors||t.offline?'存在读取异常或来源离线。已保留上次可用记录。':'')+'操作前的备份已保留。')}
+
  if(a==='history'){
    await refresh();
    const rows=vault.history.map((s,i)=>`<div class="preference"><div>${c.hideNames?'记录 '+(i+1):esc(s.project||'未记录项目')}<small>${s.imported?'导入':'保留'} · ${time(s.saved,true)} · ${s.n} 条源记录 ${c.hideNames?'':esc(s.sid.slice(-10))}</small></div>${button('discard','删除',s.key)}</div>`);
@@ -89,22 +158,37 @@ export async function bookAction(a,x,ctx){
  if(a==='confirmDiscard'){await request('discard',{id:x});close();await sync();return toast('已移除选定的历史记录')}
  if(a==='backupList'){
    await refresh();
-   const rows=vault.backups.map(b=>`<div class="preference bookRow"><div>${when(b.id)}<small>${b.scheduled?'定期':b.imported?'已导入':b.auto?'操作前':'手动'} · ${mib(b.size)}</small></div><div class="bookTools">${button('exportZip','导出',b.id)}${button('merge','合并',b.id)}${button('chooseBackup','恢复',b.id)}${button('removeZip','删除',b.id)}</div></div>`);
+   const rows=vault.backups.map(b=>`<div class="preference bookRow"><div>${when(b.id)}<small>${b.scheduled?'定期':b.imported?'已导入':b.auto?'操作前':'手动'} · ${mib(b.size)}</small></div><div class="bookTools">${button('drill','演练',b.id)}${button('exportZip','ZIP',b.id)}${button('secure','加密导出',b.id)}${button('merge','合并',b.id)}${button('chooseBackup','恢复',b.id)}${button('removeZip','删除',b.id)}</div></div>`);
    return open(modal('备份管理',rows.join('')||'<p>尚无备份。可先创建一份备份。</p>',back+button('backup','立即备份'),true))
  }
- if(a==='exportZip'){
+ if(a==='exportZip'||a==='saveLocked'){
+   const lock=a==='saveLocked',pass=lock?$('#secret').value:'';
+   if(lock&&pass!==$('#secretAgain').value)return toast('两次口令不一致');
+   if(lock&&Array.from(pass).length<10)return toast('请使用至少 10 个字符的口令');
+   if(lock)wait('正在加密备份');
    toast('正在校验并打包备份…');
    const r=await fetch('exportZip',{method:'POST',headers:{'X-Lens':'1'},body:JSON.stringify({id:x})});
    if(!r.ok)throw Error();
-   const url=URL.createObjectURL(await r.blob()),link=document.createElement('a');link.href=url;link.download='CodexLens-'+x+'.zip';link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+   let blob=await r.blob();
+   if(lock){
+    try{blob=await protect(blob,pass)}catch(e){return show('加密未完成',esc(e.message))}
+   }
+   const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='CodexLens-'+x+(lock?'.clens':'.zip');link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+   if(lock)return show('加密备份已导出','请将口令与备份分开保存。建议导入后演练一次，以确认能够恢复。');
    return toast('已导出备份，请妥善保管')
  }
  if(a==='pickZip'){
-   const file=$('#zip');
+   const file=$('#zip');file.value='';lockedFile=null;
    file.onchange=()=>{if(file.files[0])bookAction('importZip',file.files[0],ctx)};
    return file.click()
  }
- if(a==='importZip'){
+ if(a==='importZip'||a==='openLocked'){
+   if(a==='importZip'&&x.name.toLowerCase().endsWith('.clens')){lockedFile=x;return passwordScreen(open,'')}
+   if(a==='openLocked'){
+     const pass=$('#secret').value;
+     wait('正在解锁备份');
+     try{x=await protect(lockedFile,pass,true)}catch(e){return show('未能解锁',esc(e.message))}finally{lockedFile=null}
+   }
    wait('正在校验备份');
    const r=await fetch('importZip',{method:'POST',headers:{'X-Lens':'1'},body:x});
    if(!r.ok)throw Error();
@@ -116,6 +200,7 @@ export async function bookAction(a,x,ctx){
  if(a==='removeZip')return confirm('删除备份','将永久删除 '+when(x)+' 的这份备份。当前账本不受影响。','deleteZip');
  if(a==='deleteZip'){await request('forgetBackup',{id:x});return bookAction('backupList','',ctx)}
  if(a==='calendar'){
+   if(c.privateMode)return toast('请先关闭统一隐私模式再编辑价格');
    await options();
    const redraw=model=>{open(calendar(v,model));const el=document.querySelector('[data-sel=calendarModel]');el.onchange=()=>redraw(el.value)};
    return redraw()

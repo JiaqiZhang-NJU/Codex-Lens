@@ -2,7 +2,7 @@ import {personal} from './personal.js';
 import {accountLabel,day,DAY,HOUR} from './calc.js';
 import {esc,icon,act,empty,select,segment,dot,ring,linePlot,table,time,duration,windowName,num,short} from './widgets.js';
 
-const alias=(v,k)=>(!v.cfg.hideNames&&v.cfg.accountLabels?.[k||'anonymous'])||accountLabel(k);
+const alias=(v,k)=>v.cfg.privateMode?("账号 "+Math.max(1,v.data.quotas.findIndex(q=>q.account===k)+1)):(!v.cfg.hideNames&&v.cfg.accountLabels?.[k||'anonymous'])||accountLabel(k);
 const decimal=x=>x==null?'—':x.toFixed(2);
 const key=(q,w)=>(q.account||'anonymous')+'/'+w.minutes;
 

@@ -75,7 +75,7 @@ class Alerts:
                     )
                     prefix = (
                         (q["account"][:6].upper() or "未知账号") + " · "
-                        if len(quotas) > 1
+                        if len(quotas) > 1 and not cfg.get("privateMode")
                         else ""
                     )
                     lines.append(prefix + name + "额度" + "，" + "，".join(warnings))

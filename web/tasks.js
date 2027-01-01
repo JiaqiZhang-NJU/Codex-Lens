@@ -1,3 +1,4 @@
+import {modelLabel} from './discretion.js';
 import {esc,act,empty,icon,num,money,time,pct,pagination,table,role,windowName,select} from './widgets.js';
 
 // A single call has a nullable cost. Only aggregates include the call counts.
@@ -53,9 +54,9 @@ function change(x){
  return (x.minutes===10080?'周额度':windowName(x.minutes)+'额度')+'同期已用 +'+x.change+' 个百分点 · '+time(x.start)+' 至 '+time(x.end)+(x.other?' · 另有 '+x.other+' 次同账号调用':' · 未发现其他本机并发调用')
 }
 
-function budgetPanel(p,accounts){
+function budgetPanel(v,p,accounts){
  if(!p||p.n<3)return '<p>当前筛选内不足 3 个更早的同类任务，暂不估算预算。可以扩大日期范围，或为相近任务设置相同标签。</p>';
- const cells=p.breakdown.map(x=>`<tr><td>${esc(x.model)}</td><td>${esc(x.effort||'未记录')}</td><td>${x.n}</td><td>${num(x.tokens)}</td><td>${num(x.buffer)}</td><td>${x.cost==null?'样本不足':money(x.cost,4)}</td></tr>`);
+ const cells=p.breakdown.map(x=>`<tr><td>${esc(modelLabel(v,x.model))}</td><td>${esc(x.effort||'未记录')}</td><td>${x.n}</td><td>${num(x.tokens)}</td><td>${num(x.buffer)}</td><td>${x.cost==null?'样本不足':money(x.cost,4)}</td></tr>`);
  return `<div class="budgetLine">${stat('同'+p.basis+'历史',p.n+' 项','仅比较本任务前结束的记录')+stat('Token 中位数',num(p.tokens),'建议预留 '+num(p.buffer)+' Token')+stat('API 等值中位数',p.cost==null?'样本不足':money(p.cost,4),p.budget==null?'完整计价不足 3 项':'建议预留 '+money(p.budget,4))}</div>
  ${accounts.filter(a=>a.estimate!=null).map(a=>`<p>按本次同期的比例换算，下一次 ${windowName(a.minutes)}额度参考用量约 ${a.estimate} 个百分点。仅供规划，跨设备活动会影响结果。</p>`).join('')}
  ${cells.length?table(['历史单模型任务','推理强度','任务数','Token 中位数','75 分位','API 等值中位数'],cells,'peerRows'):''}
@@ -71,12 +72,12 @@ export function billDialog(v,modal){
  const d=v.detail.data,x=d.bill,k=x.k;
  const values=stat('总 Token',num(x.total),num(x.n)+' 次调用 · '+span(x))+stat('缓存命中',pct(x.c,x.i),'缓存输入 '+num(x.c))+stat('推理 Token',num(x.q),'包含在 '+num(x.o)+' 输出中')+stat('API 等值',cash(x),x.missing?num(x.missing)+' 次未计价':'按各次调用生效价格');
  const all=k==='unassigned';
- const row=r=>`<tr><td>${time(r.t,true)}</td><td>${role[r.kind]} #${r.id}<small>${esc(r.model)} · ${esc(r.effort)}</small></td><td>${num(r.i)}</td><td>${pct(r.c,r.i)}</td><td>${num(r.o)}</td><td>${num(r.q)}</td><td>${num(r.total)}</td><td>${cash(r)}</td></tr>`;
+ const row=r=>`<tr><td>${time(r.t,true)}</td><td>${role[r.kind]} #${r.id}<small>${esc(modelLabel(v,r.model))} · ${esc(r.effort)}</small></td><td>${num(r.i)}</td><td>${pct(r.c,r.i)}</td><td>${num(r.o)}</td><td>${num(r.q)}</td><td>${num(r.total)}</td><td>${cash(r)}</td></tr>`;
  const total=x.total||1;
  const parts=[x.total-x.agents-x.approval,x.agents,x.approval];
  const distribution=parts.map((amount,i)=>`<i style="width:${100*amount/total}%"></i>`).join('');
  const errors=d.anomalies.map(a=>`<div class="taskIssue"><time>${time(a.t,true)}</time><span>${anomaly(a)}</span></div>`).join('');
- const models=d.modelCosts.map(m=>`<tr><td>${esc(m.model)}</td><td>${esc(m.effort||'未记录')}</td><td>${num(m.n)}</td><td>${num(m.total)}</td><td>${pct(m.c,m.i)}</td><td>${cash(m)}</td></tr>`);
+ const models=d.modelCosts.map(m=>`<tr><td>${esc(modelLabel(v,m.model))}</td><td>${esc(m.effort||'未记录')}</td><td>${num(m.n)}</td><td>${num(m.total)}</td><td>${pct(m.c,m.i)}</td><td>${cash(m)}</td></tr>`);
  const peers=d.edges.map(e=>`<tr><td>${role[e.kind]} #${e.id}</td><td>${e.parent?'#'+e.parent:'—'}</td><td>${all?'缺少轮次':connection(e.kind,e.link)}</td><td>${num(e.total)}</td><td>${pct(e.total,x.total)}</td></tr>`);
  const canSplit=Object.values(v.cfg.taskNotes||{}).some(m=>m.into===k);
  const title=all?'未归属调用':'任务账单 · '+x.name;
@@ -92,13 +93,13 @@ export function billDialog(v,modal){
  ${all?'<p>这些记录没有轮次标识。这里只汇总调用，不能将它们视作同一任务。</p>':`<section class="billQuota">${d.accounts.length?d.accounts.map(a=>`<b>${change(a)}</b>`).join(''):'没有可核对的同期额度变化。'}<small>额度为账号级快照，可能包含并发或其他设备的使用，无法直接归因于本任务。</small></section>`}
  ${!all?`<h3>异常与节省建议</h3><ul>${advice(d).map(t=>'<li>'+esc(t)+'</li>').join('')}</ul>
  ${errors?'<small>按时间显示前 12 个异常点</small>'+errors:''}
- <h3>同类任务与下次预算</h3>${budgetPanel(d.peers,d.accounts)}`:''}
+ <h3>同类任务与下次预算</h3>${budgetPanel(v,d.peers,d.accounts)}`:''}
  <h3>执行时间线</h3>
  <div id="taskTimeline">${table(['时间','来源 / 模型','输入','缓存命中','输出','其中推理','总 Token','API 等值'],d.items.map(row),'taskCalls')+pagination(x.n,d.page,30,'taskPage')}</div>
  <h3>主会话与子智能体</h3>${table(['会话','父会话','关联依据','总 Token','占比'],peers,'taskEdges')}
  <p>会话编号只在本张账单内有效。按时间推断要求整个子轮次只落在一个父轮次的调用跨度内。按用量最多显示 20 组关联。</p>
  <h3>模型与推理强度</h3>${table(['模型','推理强度','调用','总 Token','缓存命中','API 等值'],models,'taskModels')}<p>按总 Token 展示前 12 组。* 金额只包含已计价的调用。</p></div>`;
- return modal(title,body,act('exportDetail','调用 CSV')+act('taskReport',icon('export',16)+'导出分析报告','btn primary'),true)
+ return modal(title,body,act('detailPreview','预览 CSV')+act('exportDetail','调用 CSV')+act('taskReport',icon('export',16)+'导出分析报告','btn primary'),true)
 }
 
 

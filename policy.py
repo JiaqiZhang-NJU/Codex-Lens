@@ -100,12 +100,23 @@ def validate(cfg):
                 raise ValueError("prices")
     if n > 1000:
         raise ValueError("rate count")
+    fields = cfg.get("exportColumns", list(range(21)))
+    if (
+        not isinstance(fields, list)
+        or not 0 < len(fields) <= 21
+        or not all(type(i) is int and 0 <= i < 21 for i in fields)
+        or len(set(fields)) != len(fields)
+    ):
+        raise ValueError("CSV fields")
+    private = option("privateMode", (True, False), False)
     return dict(
+        privateMode=private,
+        exportColumns=sorted(fields),
         retention=option("retention", (-1, 0, 30, 90, 365), -1),
         schedule=option("schedule", ("off", "daily", "weekly"), "off"),
         copies=option("copies", range(1, 31), 5),
         maxMiB=option("maxMiB", range(32, 102401), 2048),
-        anonymousExport=option("anonymousExport", (True, False), False),
+        anonymousExport=private or option("anonymousExport", (True, False), False),
         accountLabels=aliases("accountLabels", True),
         projectLabels=aliases("projectLabels"),
         priceHistory=history,

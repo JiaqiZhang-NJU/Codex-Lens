@@ -362,3 +362,19 @@ input.taskPick{padding:0;width:16px;height:16px;accent-color:var(--blue);cursor:
 .bill .taskCalls td:nth-child(2),.bill .taskCalls th:nth-child(2){text-align:left}
 @media(max-width:840px){.billStats{grid-template-columns:repeat(2,minmax(0,1fr))}.taskRank .row{flex-wrap:wrap}.taskRank .tasks .row{flex-wrap:nowrap}.taskRank .search{width:178px}.budgetLine{grid-template-columns:1fr}.bill .billStats,.budgetLine{padding:12px}.bill .billStats strong{font-size:16px}}
 @media(max-width:480px){.billStats strong{font-size:16px}.billStats small{font-size:11px}.bill .billStats{gap:10px}.bill .head{align-items:flex-start;justify-content:flex-start}.dlgFoot:has([data-act=taskReport]){flex-wrap:wrap;padding:10px}.dlgFoot:has([data-act=taskReport]) button{font-size:12px;padding:0 9px}.billLegend{flex-direction:column}.taskRank .head>div{max-width:100%}}
+
+/* Ledger safety and privacy controls */
+.fieldGrid,.deltaGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.fieldGrid{margin:18px 0}.fieldGrid label{display:flex;align-items:center;gap:7px;padding:10px;background:var(--bg);border-radius:8px;font-size:13px}.fieldGrid small{margin-left:auto}
+.fieldGrid input,.sourceTools input[type=checkbox]{accent-color:var(--blue)}
+.csvPreview{white-space:pre-wrap;overflow-wrap:anywhere;padding:16px;border-radius:10px;background:var(--bg);font:13px/1.9 Consolas,monospace}
+.changeSummary{padding:15px 17px;border:1px solid var(--line);border-radius:12px;margin:15px 0}
+.changeSummary .head{flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.deltaGrid{grid-template-columns:repeat(5,minmax(0,1fr))}
+.deltaGrid div{display:grid;gap:4px;overflow-wrap:anywhere}.deltaGrid strong{font-size:17px}
+.spaceLine,.sourceTools{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:16px 0;flex-wrap:wrap}
+.sourceTools input[type=search]{flex:1;min-width:120px}.sourceName{min-width:0;overflow-wrap:anywhere;line-height:1.9}
+.sourceTools label{display:flex;gap:5px;align-items:center}
+#sourceRows .btn{flex:none}.bookRow{gap:10px}.bookRow .bookTools{justify-content:flex-end}.bookRow .bookTools .btn{font-size:12px;padding:6px 10px}
+@media(max-width:740px){.fieldGrid,.deltaGrid{grid-template-columns:repeat(2,minmax(0,1fr))}.bookRow,.dlgFoot{flex-wrap:wrap}.bookRow .bookTools{justify-content:flex-start}.dlgFoot{padding:12px;gap:6px}.sourceTools input[type=search]{flex-basis:100%}}
+@media(max-width:460px){.fieldGrid{grid-template-columns:1fr}.deltaGrid strong{font-size:14px}.changeSummary{padding:10px}.dlgFoot .btn{font-size:12px;padding:6px 10px}}

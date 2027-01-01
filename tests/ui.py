@@ -597,7 +597,13 @@ def test(browser, tmp, root):
             page.wait_for_selector("[data-act=privacy].chosen")
             click("backups")
             click("chooseBackup")
-            click("restore")
+            with page.expect_navigation(wait_until="domcontentloaded"):
+                click("restore")
+            # Restoring an older backup cannot lower the current privacy level.
+            page.wait_for_selector("[data-act=privacy].chosen", timeout=15000)
+            assert get(url, "pulse")["settings"]["hideNames"] is True
+            assert str(tmp).lower() not in page.locator("main").inner_text().lower()
+            click("privacy")
             page.wait_for_selector("[data-act=privacy]:not(.chosen)", timeout=15000)
             assert len(get(url, "backups")) == 2
             click("clearCache")

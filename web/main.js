@@ -1,3 +1,4 @@
+import {fieldPicker,preview} from './discretion.js';
 import {billDialog,editTask,changeNotes,saveReport} from './tasks.js';
 import {bookActions,bookAction} from './ledger.js';
 import {day,span,add,DAY,rows,safeCell} from './calc.js';
@@ -193,6 +194,10 @@ async function sync(){
   if(stopped)return;
   off=false;status(p);
   if(!p.rev&&!revision){clearTimeout(scanTimer);scanTimer=setTimeout(sync,300)}
+  if(p.settings.privateMode&&!v.cfg?.privateMode){
+   if(dlg.open)dlg.close();
+   resetList();
+  }
   if(dlg.open){pending=true;return}
   const pref=JSON.stringify(p.settings)!==JSON.stringify(v.cfg);
   v.settingsVersion=p.settingsVersion;
@@ -226,6 +231,7 @@ async function save(patch){
  if(btn)btn.disabled=true;
  try{
   const result=await request('settingsPatch',{version:v.settingsVersion,changes,before});
+  if(result.settings.privateMode&&!v.cfg.privateMode)resetList();
   v.cfg=result.settings;v.settingsVersion=result.settingsVersion;paintTheme();setup();
   if(dlg.open)dlg.close();
   await render(true);toast('已保存')
@@ -333,7 +339,7 @@ async function desktopAction(a,x,btn){
   const rows=items.map(b=>`<div class="preference"><div>${name(b.id)}<small>v${esc(b.version)} · ${(b.size/1048576).toFixed(2)} MiB${b.auto?' · 自动备份':''}</small></div>${act('chooseBackup','选择','btn',b.id)}</div>`).join('');
   return open(modal('恢复本地备份',rows||'<p>还没有备份，可以先在数据与设置中创建。</p>',cancel))
  }
- if(a==='chooseBackup')return open(modal('恢复数据库与偏好',`<p>使用 ${name(x)} 的快照替换索引和偏好，恢复前会自动备份。保留原日志和本机增量。后台、通知、保留策略、定期备份及匿名导出设置不变。</p>`,cancel+act('restore','确认恢复','btn primary',x)));
+ if(a==='chooseBackup')return open(modal('恢复数据库与偏好',`<p>使用 ${name(x)} 的快照替换索引和偏好，恢复前会自动备份。保留原日志和本机增量。后台、通知、保留策略、定期备份、隐私与导出字段设置不变。</p>`,cancel+act('restore','确认恢复','btn primary',x)));
  if(a==='clearCache')return open(modal('清理并重建缓存','<p>将重建索引并收缩数据库，按当前保留策略保留历史。操作前自动备份。原始日志不受影响。</p>',cancel+act('clearStorage','确认清理','btn warn')));
  if(['clearStorage','backup','restore'].includes(a)){
   await saveQueue;
@@ -380,7 +386,25 @@ async function handle(btn){
  case 'goto':return go(x);
  case 'close':return close();
  case 'theme':return save({theme:v.cfg.theme==='dark'?'light':'dark'});
- case 'privacy':return save({hideNames:!v.cfg.hideNames});
+ case 'privateMode':
+   return save({privateMode:!v.cfg.privateMode,...(v.cfg.privateMode?{}:{hideNames:true,anonymousExport:true})});
+ case 'privacy':return v.cfg.privateMode?toast('请先关闭统一隐私模式'):save({hideNames:!v.cfg.hideNames});
+ case 'fields':return open(fieldPicker(v,modal));
+ case 'fieldsAll':case 'fieldsSafe':
+   for(const e of dlg.querySelectorAll('.fieldGrid input'))e.checked=a==='fieldsAll'||[0,10,11,14,15,16,17].includes(+e.value);return;
+ case 'fieldsSave':{
+   const columns=[...dlg.querySelectorAll('.fieldGrid input:checked')].map(e=>+e.value);
+   return columns.length?save({exportColumns:columns}):toast('请至少选择一列')
+ }
+ case 'csvPreview':case 'detailPreview':{
+   const p=a==='detailPreview'?v.detail.params:query();
+   try{
+    const content=await preview(p,modal),now=await request('pulse');
+    if(now.settingsVersion!==v.settingsVersion)return toast('设置已改变，请关闭并重新预览');
+    open(content)
+   }catch{toast('快照已过期，请重新打开后预览')}
+   return
+ }
  case 'refresh':case 'rebuild':case 'forceRebuild':
   if(a==='rebuild'&&v.data.stats.retained)return open(modal('重建现有日志的索引','<p>将从现有日志重建，并按当前保留策略处理历史。操作前自动备份。</p>',act('close','取消')+act('forceRebuild','继续重建','btn warn')));
   if(dlg.open)close();
@@ -440,7 +464,7 @@ async function handle(btn){
  case 'saveBudget':{
   const prefs=readPrefs(v,dlg);if(prefs)return save(prefs);return
  }
- case 'pricing':await options();return open(priceDialog(v));
+ case 'pricing':if(v.cfg.privateMode)return toast('请先关闭统一隐私模式再编辑价格');await options();return open(priceDialog(v));
  case 'defaults':for(const input of dlg.querySelectorAll('.prices input')){input.value='';input.setCustomValidity('')}return;
  case 'savePrice':return validatePrices();
  default:return

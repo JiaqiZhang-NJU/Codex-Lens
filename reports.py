@@ -483,7 +483,7 @@ class Report:
             **self.metadata(),
         )
 
-    def csv(self, fp, policy=None):
+    def csv(self, fp, policy=None, preview=False):
         policy = policy or self.cfg
         search = self.route in ("projects", "sessions", "models") and bool(self.search)
         clause, args = self.where(True, search=search)
@@ -494,7 +494,8 @@ class Report:
             clause, args = "1", []
         writer = csv.writer(fp, quoting=csv.QUOTE_ALL)
         fp.write("\ufeff")
-        writer.writerow(HEADERS)
+        columns = policy.get("exportColumns", range(len(HEADERS)))
+        writer.writerow(HEADERS[i] for i in columns)
         count = 0
         for row in self.db.execute(
             "SELECT * FROM " + source + " WHERE " + clause + " ORDER BY t,rid", args
@@ -523,35 +524,33 @@ class Report:
             label = (
                 "未知账号" if account == "anonymous" else "账号 " + account[:8].upper()
             )
-            writer.writerow(
-                map(
-                    safe,
-                    [
-                        datetime.fromtimestamp(r["t"] / 1000).strftime(
-                            "%Y-%m-%d" if anon else "%Y-%m-%d %H:%M:%S"
-                        ),
-                        "" if private else r["path"],
-                        "" if anon else r["id"],
-                        "" if anon else r["parent"],
-                        "" if anon else r["turn"],
-                        r["kind"],
-                        "" if anon else r["provider"],
-                        "其他模型" if anon and m not in RATES else m,
-                        "" if anon else r["effort"],
-                        "" if anon else r["tier"],
-                        r["i"],
-                        r["c"],
-                        r["w"],
-                        r["i"] - r["c"],
-                        r["o"],
-                        r["q"],
-                        r["i"] + r["o"],
-                        price,
-                        "累计差分" if r["derived"] else "单次用量",
-                        "" if private else label,
-                        BILLS[r["billing"]],
-                    ],
-                )
-            )
+            values = [
+                datetime.fromtimestamp(r["t"] / 1000).strftime(
+                    "%Y-%m-%d" if anon else "%Y-%m-%d %H:%M:%S"
+                ),
+                "" if private else r["path"],
+                "" if anon else r["id"],
+                "" if anon else r["parent"],
+                "" if anon else r["turn"],
+                r["kind"],
+                "" if anon else r["provider"],
+                "其他模型" if anon and m not in RATES else m,
+                "" if anon else r["effort"],
+                "" if anon else r["tier"],
+                r["i"],
+                r["c"],
+                r["w"],
+                r["i"] - r["c"],
+                r["o"],
+                r["q"],
+                r["i"] + r["o"],
+                price,
+                "累计差分" if r["derived"] else "单次用量",
+                "" if private else label,
+                BILLS[r["billing"]],
+            ]
+            writer.writerow(safe(values[i]) for i in columns)
             count += 1
+            if preview and count == 3:
+                break
         return count

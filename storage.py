@@ -121,6 +121,7 @@ class Index:
         self.folder = folder
         self.roots = roots
         self.errors = {}
+        self.failures = {}
         self.offline = set()
         self.retention = 0
         self.retained = 0
@@ -199,8 +200,8 @@ class Index:
         for table in ("calls", "samples", "sources"):
             self.db.execute("DELETE FROM " + table + " WHERE fid=?", (fid,))
 
-    def ingest(self, path, st, prior, dirty):
-        s = logs.parse_file(path, None if self.reset else prior, st)
+    def ingest(self, path, st, prior, dirty, *, force=False):
+        s = logs.parse_file(path, None if self.reset or force else prior, st)
         sid = s["sid"]
         continuing = prior and s.pop("continued", False) and prior["sid"] == sid
         if not continuing:
@@ -344,12 +345,14 @@ class Index:
                 old = self.files.get(path)
                 if (
                     self.reset
+                    or path in self.failures
                     or not old
                     or old["size"] != st.st_size
                     or old["mtime"] != st.st_mtime_ns
                 ):
                     todo.append((path, st))
             errors = {}
+            failures = {}
             for n, (path, st) in enumerate(
                 sorted(todo, key=lambda x: -x[1].st_mtime_ns)
             ):
@@ -361,10 +364,15 @@ class Index:
                 try:
                     self.ingest(path, st, self.files.get(path), dirty)
                 except (OSError, zstandard.ZstdError) as e:
-                    errors[path.name] = type(e).__name__
+                    failures[path] = type(e).__name__
+                    errors[
+                        path.name
+                        if path.name not in errors
+                        else f"{path.name} ({n + 1})"
+                    ] = type(e).__name__
             if self.reset and self.setting("zone") != self.zone and dirty:
                 for path, s in self.files.items():
-                    if s.get("keptAt") or path.name in errors:
+                    if s.get("keptAt") or path in failures:
                         rows = list(
                             db.execute(
                                 "SELECT rowid,t FROM calls WHERE fid=?", (s["fid"],)
@@ -385,6 +393,7 @@ class Index:
                 self.reset = self.migrate = False
             changed = changed or bool(dirty) or self.errors != errors
             self.errors = errors
+            self.failures = failures
         return changed
 
     def layout(self):

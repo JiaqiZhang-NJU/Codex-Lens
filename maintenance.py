@@ -12,7 +12,7 @@ from storage import SCHEMA, DDL
 import metrics
 import preferences
 
-VERSION = "1.6.2"
+VERSION = "1.7.0"
 SITE = "https://jqzhang.top/codex-lens/"
 ID = r"\d{8}-\d{6}-\d{6}"
 FILES = ("usage.db", "settings.json", "view.json")
@@ -51,7 +51,9 @@ def backups(folder):
                     "id": d.name,
                     "version": meta["version"],
                     "auto": bool(meta.get("auto")),
-                    "size": (d / "usage.db").stat().st_size,
+                    "size": sum(
+                        (d / f).stat().st_size for f in (*FILES, "manifest.json")
+                    ),
                     "scheduled": bool(meta.get("scheduled")),
                     "period": meta.get("period", ""),
                     "imported": bool(meta.get("imported")),
@@ -164,7 +166,17 @@ def restore(index, name, cfg, view):
     path, new_cfg, new_view = files(index.folder, name)
     # Restoring old statistics never changes whether a process stays running.
     new_cfg["background"] = cfg["background"]
-    for k in ("schedule", "retention", "copies", "maxMiB", "notify", "anonymousExport"):
+    for k in (
+        "schedule",
+        "retention",
+        "copies",
+        "maxMiB",
+        "notify",
+        "anonymousExport",
+        "hideNames",
+        "privateMode",
+        "exportColumns",
+    ):
         new_cfg[k] = cfg[k]
     safety = backup(index, cfg, view, True)
     try:

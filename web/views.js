@@ -1,3 +1,4 @@
+import {modelLabel} from './discretion.js';
 import {accountLabel,billLabels,day,buckets,DAY,HOUR} from './calc.js';
 import {colors,esc,icon,act,ib,dot,empty,segment,select,spark,ring,label,metrics,parts,bars,table,pagination,role,tierName,time,windowName,money,num,pct,short} from './widgets.js';
 
@@ -20,6 +21,7 @@ function build(v){
 function projectName(v,key){return v.labels.get(key)||(v.cfg.hideNames?'项目':key)}
 function sessionName(v,id){
  const s=v.byID.get(id);
+ if(v.cfg.privateMode)return (role[s?.kind]||'会话')+' · '+Math.max(1,[...v.byID.keys()].indexOf(id)+1);
  if(!s)return '会话 '+id.slice(-8);
  if(!v.cfg.hideNames&&s.title)return s.title;
  if(!v.cfg.hideNames&&s.kind==='main'&&s.path)return s.path.split('/').at(-1)+' · '+id.slice(-6);
@@ -79,14 +81,16 @@ function trend(v){
 function distribution(v){
  const total=v.summary.total,top=v.modelGroups.slice(0,3),rest=total-top.reduce((n,x)=>n+x.total,0);
  if(rest)top.push({key:'其他模型',total:rest,rest:true});
- const list=top.map((x,i)=>act(x.rest?'goto':'model',`${dot(i)}<span>${esc(human(x.key))}</span><b>${short(x.total)}</b><small>${pct(x.total,total)}</small>`,'share',x.rest?'models':x.key,`title="${esc(x.key)} · ${num(x.total)} Token"`)).join('');
+ const list=top.map((x,i)=>act(x.rest?'goto':'model',`${dot(i)}<span>${esc(human(modelLabel(v,x.key)))}</span><b>${short(x.total)}</b><small>${pct(x.total,total)}</small>`,'share',x.rest?'models':x.key,`title="${esc(modelLabel(v,x.key))} · ${num(x.total)} Token"`)).join('');
  return `<section class="card distribution"><div class="head"><h2>模型分布</h2><a class="link" href="#models">全部模型 ${icon('right',14)}</a></div>${total?`<div class="donut">${ring(top.map(x=>x.total),short(total),'总 Token')}</div><div class="shares">${list}</div>`:empty()}</section>`
 }
 function bucketName(v,key,k){
+ if(v.cfg.privateMode&&key==='provider')return '提供方已隐藏';
+ if(v.cfg.privateMode&&key==='account')return '账号 '+Math.max(1,v.data.quotas.findIndex(q=>(q.account||'anonymous')===k)+1);
  if(key==='account')return (!v.cfg.hideNames&&v.cfg.accountLabels?.[k])||accountLabel(k==='anonymous'?'':k);
  if(key==='billing')return billLabels[k]||'未知来源';
  if(key==='project')return projectName(v,k);
- if(key==='model')return human(k);
+ if(key==='model')return human(modelLabel(v,k));
  if(key==='kind')return role[k];
  if(key==='id'||key==='root')return sessionName(v,k);
  if(key==='tier')return Object.hasOwn(tierName,k)?tierName[k]:k;
@@ -119,7 +123,7 @@ function browse(v,key,compact=false){
   const s=x.first.s, actType=isSess?'detail':'group',u=x.key,roleName=key==='root'&&x.ids.size>1?x.ids.size+' 个会话':role[s.kind];
   const name=bucketName(v,key,u);
   const title=key==='project'?v.ids.get(u):u;
-  const subtitle=isSess?roleName+' · '+projectName(v,x.first.project):key==='project'?x.ids.size+' 个会话':key==='model'?u:x.models.size+' 种模型';
+  const subtitle=isSess?roleName+' · '+projectName(v,x.first.project):key==='project'?x.ids.size+' 个会话':key==='model'?modelLabel(v,u):x.models.size+' 种模型';
   const mark=key==='model'?dot(i%6):key==='project'?`<span class="rank">${i+1+(page-1)*per}</span>`:isSess?icon('sessions',17):'';
   return `<tr><td><button class="record" data-act="${actType}" data-key="${key}" data-value="${esc(u)}" title="${esc(v.cfg.hideNames?name:title)}">${mark}<span>${esc(name)}${compact?'':'<small>'+esc(subtitle)+'</small>'}</span></button></td>
   <td><strong>${num(x.total)}</strong><div class="meter"><b style="width:${summary.total?x.total/summary.total*100:0}%"></b></div></td>
@@ -199,9 +203,11 @@ function desktopView(v){
  <div class="preference"><div>登录 Windows 时启动<small>${v.startup==null?'使用默认数据目录的 Windows 独立版可设置。':'登录后在后台运行，不自动打开浏览器。移动程序后需重新开启。'}</small></div>${v.startup==null?act('startup','不可用','btn','','disabled'):toggle('startup',v.startup)}</div>
  <div class="preference"><div>检查新版本<small>仅点击时访问 jqzhang.top 获取版本号，不发送用量或本机路径。</small></div>${act('update','检查更新','btn')}</div></section>
  <section class="card prose"><div class="head"><h2>历史账本</h2><span class="pill">仅本机</span></div>
- <div class="preference"><div>历史用量与备份<small>管理已离线的记录、定期备份和 ZIP 迁移。可核对统计与数据库完整性。</small></div>${act('vault','管理账本','btn primary')}</div>
+ <div class="preference"><div>历史用量与备份<small>来源异常、维护回退、备份演练与加密迁移。</small></div>${act('vault','管理账本','btn primary')}</div>
  <div class="preference"><div>模型价格日历<small>按调用日期应用价格，不改动生效日之前的账单。</small></div>${act('calendar','编辑历史单价')}</div>
  <div class="preference"><div>项目与账号别名<small>自定义显示名称，原始记录保持不变。</small></div>${act('labels','编辑别名')}</div>
+ <div class="preference"><div>统一隐私模式<small>隐藏页面上的项目、标题、标识和自定义模型，匿名导出并简化通知。关闭后仍保留隐藏名称和匿名导出，需分别解除。备份仍含原始元数据。</small></div>${toggle('privateMode',v.cfg.privateMode)}</div>
+ <div class="preference"><div>调用 CSV 字段<small>已选 ${v.cfg.exportColumns.length} / 21 列。预览按当前日期和筛选显示前三条调用。</small></div><div class="row wrap">${act('fields','选择字段')}${act('csvPreview','隐私预览')}</div></div>
  <div class="preference"><div>匿名导出明细<small>去掉目录、账号、会话和轮次 ID，隐藏提供方及自定义模型名。时间只保留日期。</small></div>${toggle('anonymousExport',v.cfg.anonymousExport)}</div></section>
  <section class="card prose"><div class="head"><h2>本地备份与维护</h2><small>SQLite · 逐条索引</small></div>
  <div class="preference"><div>数据库与偏好<small>在数据目录的 backups 文件夹保存快照。备份含本地路径及用量，请妥善保管。恢复前自动备份当前状态。</small></div><div class="row wrap">${act('backups','恢复备份')}${act('backup','立即备份','btn primary')}</div></div>
@@ -213,7 +219,7 @@ function settingsView(v){
  const rows=[['已索引文件',num(x.loaded)+' / '+num(x.files)],['压缩日志',num(x.compressed)],['归档日志',num(x.archived)],['有用量的会话',num(x.sessions)],['有效调用记录',num(x.records)],['重复快照',num(x.repeats)],['继承记录已排除',num(x.inherited)],['重复文件已合并',num(x.duplicates)],['累计值重置',num(x.resets)],['累计差分补录',num(x.fallback)],['异常记录',num(x.bad)],['读取失败文件',num(Object.keys(x.errors).length)]];
  return desktopView(v)+`<section class="card prose"><div class="head"><h2>本机数据源</h2>${act('rebuild',icon('refresh',16)+'重建索引','btn')}</div><p>${v.cfg.hideNames?'已隐藏本地目录':v.data.roots.map(esc).join(' · ')}</p>
  <div class="facts">${rows.map(([name,val])=>`<div><span>${name}</span><b>${val}</b></div>`).join('')}</div>
- ${Object.keys(x.errors).length?`<p>${Object.entries(x.errors).map(([k,e])=>esc(k+' · '+e)).join('<br>')}</p>`:''}
+ ${Object.keys(x.errors).length?`<p>${Object.entries(x.errors).map(([k,e])=>esc((v.cfg.hideNames?'来源已隐藏':k)+' · '+e)).join('<br>')}</p>`:''}
  <p>每 4 秒检查变更信号与活跃文件，约每 30 秒核对全部目录。${x.retained?'含 '+num(x.retained)+' 份保留的历史或导入记录。':''}首次建立索引或重建时会扫描完整日志。索引和设置保存在 <code>${v.cfg.hideNames?'已隐藏':esc(v.data.folder)}</code>，不写入对话正文。会话标题来自本机索引，仅在内存中使用。</p></section>
  <section class="card prose"><h2>偏好设置</h2>
  <div class="preference"><div>隐藏项目与会话名称<small>适合截图。导出时省略项目路径，会话 ID 仍会保留。</small></div>${act('privacy',v.cfg.hideNames?'已开启':'已关闭','btn'+(v.cfg.hideNames?' chosen':''))}</div>
@@ -265,14 +271,14 @@ function priceDialog(v){
 function detail(v){
  const {title,items}=v.detail;
  const total=v.detail.total,per=30,page=v.dialogPage;
- const rows=items.map((c,i)=>`<tr><td>${act('one',time(c.t,true),'link',i)}</td><td>${esc(human(c.model))}<small>${role[c.kind]} · ${esc(c.effort)}</small></td><td>${num(c.i-c.c)}</td><td>${num(c.c)}</td><td>${num(c.o)}</td><td>${num(c.q)}</td><td>${num(c.total)}</td><td>${c.price?money(c.price.total,4):'未计价'}</td></tr>`);
+ const rows=items.map((c,i)=>`<tr><td>${act('one',time(c.t,true),'link',i)}</td><td>${esc(human(modelLabel(v,c.model)))}<small>${role[c.kind]} · ${esc(c.effort)}</small></td><td>${num(c.i-c.c)}</td><td>${num(c.c)}</td><td>${num(c.o)}</td><td>${num(c.q)}</td><td>${num(c.total)}</td><td>${c.price?money(c.price.total,4):'未计价'}</td></tr>`);
  return modal(title,`<div class="subhead">${num(total.total)} Token · 缓存命中 ${pct(total.c,total.i)} · ${formatCost(total)}<small>点击时间查看单次调用详情</small></div>
  <div id="snapshotNote" class="row wrap" hidden><small id="snapshotText">有新记录，当前明细与导出仍使用打开时的快照。</small>${act('freshDetail','刷新明细','link')}</div>
- ${items.length?table(['调用时间','模型 / 来源','未命中输入','缓存命中','输出','其中推理','总 Token','API 等值'],rows,'details')+pagination(total.n,page,per,'dialogPage'):empty()}`,act('exportDetail',icon('export',16)+'导出当前明细','btn primary','',items.length?'':'disabled'),true)
+ ${items.length?table(['调用时间','模型 / 来源','未命中输入','缓存命中','输出','其中推理','总 Token','API 等值'],rows,'details')+pagination(total.n,page,per,'dialogPage'):empty()}`,act('detailPreview','预览 CSV')+act('exportDetail',icon('export',16)+'导出当前明细','btn primary','',items.length?'':'disabled'),true)
 }
 function one(v,i){
  const c=v.detail.items[i],s=c.s;
- const list=[['调用时间',time(c.t,true)],['会话',sessionName(v,c.id)],['会话 ID',c.id],['父会话',s.parent||s.fork||'—'],['轮次 ID',c.turn||'—'],['项目',v.cfg.hideNames?projectName(v,c.project):c.path],['角色',role[c.kind]+(s.archive?' · 已归档':'')],['账号',bucketName(v,'account',c.account)],['计费来源',billLabels[c.billing]],['提供方',c.provider],['模型',c.model],['推理强度',c.effort],['服务档位',c.tier],['输入',num(c.i)],['其中缓存命中',num(c.c)],['其中缓存写入',num(c.w)],['未命中输入',num(c.i-c.c)],['输出',num(c.o)],['其中推理',num(c.q)],['总 Token',num(c.total)],['API 等值',c.price?money(c.price.total,6)+(c.price.long?' · 长上下文':''):'未计价'],['用量来源',c.derived?'累计差分':'单次用量']];
+ const list=[['调用时间',time(c.t,true)],['会话',sessionName(v,c.id)],...(v.cfg.privateMode?[]:[['会话 ID',c.id],['父会话',s.parent||s.fork||'—'],['轮次 ID',c.turn||'—']]),['项目',v.cfg.hideNames?projectName(v,c.project):c.path],['角色',role[c.kind]+(s.archive?' · 已归档':'')],['账号',bucketName(v,'account',c.account)],['计费来源',billLabels[c.billing]],['提供方',bucketName(v,'provider',c.provider)],['模型',modelLabel(v,c.model)],['推理强度',c.effort],['服务档位',c.tier],['输入',num(c.i)],['其中缓存命中',num(c.c)],['其中缓存写入',num(c.w)],['未命中输入',num(c.i-c.c)],['输出',num(c.o)],['其中推理',num(c.q)],['总 Token',num(c.total)],['API 等值',c.price?money(c.price.total,6)+(c.price.long?' · 长上下文':''):'未计价'],['用量来源',c.derived?'累计差分':'单次用量']];
  return modal('调用详情',`<dl>${list.map(([k,x])=>`<dt>${k}</dt><dd>${esc(x)}</dd>`).join('')}</dl>`,act('back',icon('left',15)+'返回列表'))
 }
 function tooltip(v,el){

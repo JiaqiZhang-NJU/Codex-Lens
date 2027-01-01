@@ -93,7 +93,7 @@ def settings(d):
         "theme": "dark" if d.get("theme") == "dark" else "light",
         "speed": bool(d.get("speed", False)),
         "write12": bool(d.get("write12", False)),
-        "hideNames": bool(d.get("hideNames", False)),
+        "hideNames": bool(d.get("hideNames", False) or d.get("privateMode", False)),
     }
 
 

@@ -106,6 +106,12 @@ with tempfile.TemporaryDirectory() as td:
         assert req("health", {})["rows"] == 65
         outcome = req("repair", {})
         assert outcome["safety"] and not outcome["ok"] and outcome["total"] == 7150
+        assert not outcome["installed"]
+        issues = req("sources", {})
+        assert issues["issues"] == 1
+        assert req("drill", {"id": outcome["safety"]})["restored"]["rows"] == 65
+        again = req("retrySource", {"id": issues["items"][0]["id"]})
+        assert not again["installed"] and again["after"]["total"] == 7150
         req("restore", {"id": outcome["safety"]})
         for name in ("clear", "rebuild"):
             before = len(req("backups"))

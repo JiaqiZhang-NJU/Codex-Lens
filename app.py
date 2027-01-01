@@ -6,6 +6,7 @@ from concurrent.futures import Future
 from queue import SimpleQueue, Empty
 import maintenance
 import vault
+import recovery
 import ledger
 import zipfile
 import gzip
@@ -38,6 +39,8 @@ WEB = Path(__file__).parent / "web"
 ASSETS = {
     "": ("index.html", "text/html"),
     "main.css": ("main.css", "text/css"),
+    "discretion.js": ("discretion.js", "text/javascript"),
+    "sealed.js": ("sealed.js", "text/javascript"),
     "ledger.js": ("ledger.js", "text/javascript"),
     "personal.js": ("personal.js", "text/javascript"),
     "tasks.js": ("tasks.js", "text/javascript"),
@@ -73,6 +76,15 @@ class Monitor:
         self.folder = folder
         self.roots = roots
         self.cfg = folder / "settings.json"
+        self.audit = folder / "maintenance.json"
+        try:
+            self.recent = json.loads(self.audit.read_bytes())[:8]
+            if not isinstance(self.recent, list) or not all(
+                isinstance(x, dict) for x in self.recent
+            ):
+                self.recent = []
+        except (ValueError, TypeError, OSError):
+            self.recent = []
         self.recovered = ""
         try:
             self.settings = metrics.settings(json.loads(self.cfg.read_bytes()))
@@ -204,10 +216,14 @@ class Monitor:
                         task, body, work = self.commands.get_nowait()
                     except Empty:
                         pass
-                    self.snapshots.sweep(
-                        clear=task in ("restore", "clear", "repair", "merge", "discard")
-                        or task == "rebuild"
-                    )
+                    staging = task in ("clear", "repair", "rebuild", "retrySource")
+                    modifying = task in ("restore", "merge", "discard")
+                    before = recovery.summary(idx, self.settings) if modifying else None
+                    self.snapshots.sweep(clear=staging or modifying)
+                    if task == "drill":
+                        response = recovery.drill(self.folder, body.get("id"))
+                    if task == "sources":
+                        response = recovery.sources(idx, self.settings["hideNames"])
                     if task in ("merge", "discard"):
                         self.pages.clear()
                         manual = True
@@ -215,6 +231,12 @@ class Monitor:
                         entries = maintenance.backups(self.folder)
                         response = dict(
                             history=ledger.history(idx),
+                            recent=self.recent,
+                            reclaim=idx.db.execute("PRAGMA freelist_count").fetchone()[
+                                0
+                            ]
+                            * idx.db.execute("PRAGMA page_size").fetchone()[0],
+                            problems=recovery.sources(idx, True)["issues"],
                             backups=entries,
                             db=idx.db.execute("PRAGMA page_count").fetchone()[0]
                             * idx.db.execute("PRAGMA page_size").fetchone()[0],
@@ -234,8 +256,19 @@ class Monitor:
                             idx, body.get("id"), self.settings, self.view
                         )
                     if task == "discard":
-                        response = ledger.discard(idx, body.get("id"))
-                    if task in ("rebuild", "clear", "repair"):
+                        safety = maintenance.backup(
+                            idx, self.settings, self.view, auto=True
+                        )
+                        response = dict(
+                            ledger.discard(idx, body.get("id")), safety=safety
+                        )
+                    if staging:
+                        recovery.free_space(
+                            self.folder,
+                            4
+                            * idx.db.execute("PRAGMA page_count").fetchone()[0]
+                            * idx.db.execute("PRAGMA page_size").fetchone()[0],
+                        )
                         response = {
                             "safety": maintenance.backup(
                                 idx, self.settings, self.view, auto=True
@@ -258,11 +291,24 @@ class Monitor:
                         idx = storage.Index(self.roots, self.folder)
                         manual = True
                     idx.retention = self.settings["retention"]
-                    if task in ("clear", "repair", "rebuild"):
-                        idx.clear()
-                        self.pages.clear()
                     changed = False
-                    if (
+                    if staging:
+                        self.pages.clear()
+                        response.update(
+                            recovery.rebuild(
+                                idx,
+                                task,
+                                self.on_progress,
+                                self.stop.is_set,
+                                self.settings,
+                                body.get("id"),
+                            )
+                        )
+                        self.offline = len(idx.offline)
+                        changed = True
+                        if response["installed"]:
+                            watch.scanned(idx)
+                    elif (
                         manual
                         or idx.reset
                         or idx.errors
@@ -274,8 +320,18 @@ class Monitor:
                         self.offline = len(idx.offline)
                     if self.stop.is_set():
                         break
-                    if task == "clear":
-                        idx.db.execute("VACUUM")
+                    if modifying:
+                        response.update(
+                            before=before,
+                            after=recovery.summary(idx, self.settings),
+                            installed=True,
+                        )
+                    if staging or modifying:
+                        self.recent = (
+                            [dict(action=task, at=int(time.time() * 1000), **response)]
+                            + self.recent
+                        )[:8]
+                        save_json(self.audit, self.recent)
                     if (
                         changed
                         or not self.revision
@@ -325,8 +381,6 @@ class Monitor:
                             self.quotas = quotas
                             self.data = data
                             self.revision += 1
-                    if task in ("repair", "rebuild", "clear"):
-                        response.update(ledger.health(idx))
                     if time.monotonic() >= self.due:
                         self.due = time.monotonic() + 60
                         try:
@@ -518,6 +572,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             "repair",
             "rebuild",
             "forgetBackup",
+            "sources",
+            "drill",
+            "retrySource",
             "csv",
             "view",
             "backup",
@@ -542,6 +599,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     "repair",
                     "rebuild",
                     "forgetBackup",
+                    "sources",
+                    "drill",
+                    "retrySource",
                 ):
                     return self.reply(200, encode(m.maintain(path, body)))
                 if path == "view":
@@ -564,9 +624,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             writer = io.TextIOWrapper(fp, encoding="utf8", newline="")
                             with m.lock:
                                 policy = m.settings
-                            count = q.csv(writer, policy)
+                            count = q.csv(
+                                writer, policy, preview=body.get("preview") is True
+                            )
                             with m.lock:
-                                if any(
+                                if m.settings["exportColumns"] != policy[
+                                    "exportColumns"
+                                ] or any(
                                     m.settings[k] and not policy[k]
                                     for k in ("hideNames", "anonymousExport")
                                 ):
