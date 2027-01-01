@@ -80,9 +80,53 @@ def lineage(db):
     return resolved
 
 
+def source_key(sid, turn):
+    # Missing turns can be assigned as one group per source session.
+    if turn:
+        return key(sid, turn)
+    return blake2s(json.dumps([sid, None]).encode(), digest_size=12).hexdigest()
+
+
+class Attribution:
+    """Use identical grouping for the task board, recovery, budgets and reports."""
+
+    def __init__(self, db, cfg):
+        self.links = lineage(db)
+        self.notes = cfg.get("taskNotes", {})
+        self.overrides = cfg.get("assignments", {})
+
+    def resolve(self, sid, turn):
+        if self.overrides:
+            src = source_key(sid, turn)
+            target = self.overrides.get(src)
+            if target:
+                return src if target == "own" else target
+        return key(*self.links.get((sid, turn), ((sid, turn), False))[0])
+
+    def link(self, sid, turn):
+        if self.overrides and source_key(sid, turn) in self.overrides:
+            return 3
+        if (sid, turn) in self.links:
+            return 2 if self.links[sid, turn][1] else 1
+        return 0
+
+    def merged(self, k):
+        return self.notes.get(k, {}).get("into") or k
+
+
+def confidence(row):
+    if row["k"] == UNKNOWN:
+        return "unassigned"
+    if row["inferredN"] or row["uncertainN"]:
+        return "review"
+    if row["manualN"]:
+        return "manual"
+    return "direct"
+
+
 SUMS = """sum(n) n,sum(total) total,sum(i) i,sum(c) c,sum(w) w,sum(o) o,sum(q) q,
     sum(cost) cost,sum(missing) missing,sum(unknown) unknown,min(start) start,max(end) end,
-    sum(agents) agents,sum(approval) approval,sum(inferred) inferred"""
+    sum(agents) agents,sum(approval) approval,sum(inferred) inferred,sum(inferredN) inferredN, sum(manualN) manualN,sum(uncertainN) uncertainN"""
 
 
 class Tasks:
@@ -92,16 +136,10 @@ class Tasks:
         self.notes = report.cfg.get("taskNotes", {})
         self.private = report.cfg["hideNames"]
         self.clause, self.args = report.where(True)
-        links = lineage(db)
-
-        def resolve(sid, turn):
-            return key(*links.get((sid, turn), ((sid, turn), False))[0])
-
-        def linked(sid, turn):
-            return (2 if links[sid, turn][1] else 1) if (sid, turn) in links else 0
-
-        db.create_function("taskid", 2, resolve, deterministic=True)
-        db.create_function("relation", 2, linked, deterministic=True)
+        group = Attribution(db, report.cfg)
+        self.group = group
+        db.create_function("taskid", 2, group.resolve, deterministic=True)
+        db.create_function("relation", 2, group.link, deterministic=True)
         mult = "(1+priority)" if report.cfg["speed"] else "1"
         write = 2.5 if report.cfg["write12"] else 1.25
         db.execute(
@@ -124,17 +162,15 @@ class Tasks:
              min(start) start,max(end) end,
              CASE WHEN kind='agent' THEN sum(i+o) ELSE 0 END agents,
              CASE WHEN kind='review' THEN sum(i+o) ELSE 0 END approval,
-             CASE WHEN relation(id,turn)=2 THEN sum(i+o) ELSE 0 END inferred
+             CASE WHEN relation(id,turn)=2 THEN sum(i+o) ELSE 0 END inferred,
+             CASE WHEN relation(id,turn)=2 THEN sum(n) ELSE 0 END inferredN,
+             CASE WHEN relation(id,turn)=3 THEN sum(n) ELSE 0 END manualN,
+             CASE WHEN relation(id,turn)=0 AND (kind<>'main' OR turn='') THEN sum(n) ELSE 0 END uncertainN
           FROM {source} WHERE {clause}
           GROUP BY id,turn,project,model,effort""",
             args,
         )
-        db.create_function(
-            "merged",
-            1,
-            lambda x: self.notes.get(x, {}).get("into") or x,
-            deterministic=True,
-        )
+        db.create_function("merged", 1, group.merged, deterministic=True)
         db.execute("ALTER TABLE atoms ADD COLUMN k TEXT")
         db.execute("UPDATE atoms SET k=merged(base)")
         db.execute("CREATE INDEX atom_key ON atoms(k)")
@@ -146,6 +182,13 @@ class Tasks:
            FROM atoms GROUP BY k""")
         db.execute("CREATE UNIQUE INDEX board_key ON board(k)")
         self.cached = None
+        self.auto = {}
+        if report.cfg.get("titleTasks") and not self.private and report.titles:
+            for k, sid in db.execute(
+                "SELECT k,id FROM atoms GROUP BY k,id ORDER BY (min(kind)='main') DESC,min(start),id"
+            ):
+                if (title := report.titles.get(sid)) and k not in self.auto:
+                    self.auto[k] = str(title).strip()[:64]
 
     def label(self, row):
         k = row["k"]
@@ -154,6 +197,7 @@ class Tasks:
         entry = self.notes.get(k, {}) if not self.private else {}
         label = (
             entry.get("name")
+            or (self.auto[k] + " · " + k[:5].upper() if k in self.auto else "")
             or "任务 "
             + datetime.fromtimestamp(row["start"] / 1000).strftime("%m-%d %H:%M")
             + " · "
@@ -164,8 +208,22 @@ class Tasks:
     def present(self, row):
         name, tags = self.label(row)
         return dict(
-            row, name=name, tags=tags, projectName=self.r.project(row["project"])
+            row,
+            name=name,
+            tags=tags,
+            confidence=confidence(row),
+            projectName=self.r.project(row["project"]),
         )
+
+    def destinations(self):
+        # Called only when choosing a different task, across the whole ledger.
+        return [
+            dict(k=r["k"], name=self.label(r)[0], start=r["start"], n=r["n"])
+            for r in self.db.execute(
+                "SELECT k,start,n FROM board WHERE k<>? ORDER BY start DESC,k",
+                (UNKNOWN,),
+            )
+        ]
 
     def listing(self):
         db = self.db
@@ -178,7 +236,7 @@ class Tasks:
             totals["unassigned" if row["vacant"] else "assigned"] = dict(row)
         empty = {
             k: 0
-            for k in "items n total i c w o q cost missing unknown agents approval inferred".split()
+            for k in "items n total i c w o q cost missing unknown agents approval inferred inferredN manualN uncertainN".split()
         }
         assigned = totals.get("assigned", empty)
         other = totals.get("unassigned", empty)
@@ -270,7 +328,11 @@ class Tasks:
             dict(model=m, effort=e, **budget(g))
             for (m, e), g in sorted(groups.items(), key=lambda x: -len(x[1]))[:8]
         ]
-        return dict(basis=basis, breakdown=breakdown, **budget(peers))
+        result = budget(peers)
+        savings = [
+            max(0, round(row["total"] - result[p])) for p in ("buffer", "tokens")
+        ]
+        return dict(basis=basis, breakdown=breakdown, savings=savings, **result)
 
     def changes(self, row, peers):
         """Only coincident observations, never distribute account usage across tasks."""
@@ -438,8 +500,37 @@ class Tasks:
                     total=amount,
                 )
             )
+        sources = [
+            dict(
+                key=source_key(sid, turn),
+                id=labels[sid],
+                kind=kind,
+                link=link,
+                missingTurn=not turn,
+                n=n,
+                total=total,
+                start=start,
+            )
+            for sid, turn, kind, link, n, total, start in db.execute(
+                """SELECT id,turn,kind,link,sum(n),sum(total),min(start) FROM atoms WHERE k=?
+                GROUP BY id,turn ORDER BY link=2 DESC,link=3 DESC, sum(total) DESC,id,turn""",
+                (k,),
+            )
+        ]
+        width = max(60000, ceil((row["end"] - row["start"] + 1) / 16))
+        trend = [
+            dict(slot=slot, n=n, total=amount, cost=cost or 0, missing=missing)
+            for slot, n, amount, cost, missing in db.execute(
+                """SELECT (t-?)/? bucket,count(*),sum(i+o),sum(amount),sum(amount IS NULL)
+                FROM chosen GROUP BY bucket ORDER BY bucket""",
+                (row["start"], width),
+            )
+        ]
         self.labels = labels
         return dict(
+            sources=sources,
+            trend=trend,
+            bucket=width,
             bill=totals,
             roles=roles,
             modelCosts=models,

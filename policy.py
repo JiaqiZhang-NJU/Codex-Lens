@@ -42,6 +42,54 @@ def task_notes(data):
     return result
 
 
+def assignments(data):
+    if not isinstance(data, dict) or len(data) > 5000:
+        raise ValueError("assignments")
+    for k, target in data.items():
+        if (
+            not isinstance(k, str)
+            or not re.fullmatch("[0-9a-f]{24}", k)
+            or not isinstance(target, str)
+            or not re.fullmatch("own|unassigned|[0-9a-f]{24}", target)
+        ):
+            raise ValueError("assignment")
+    return data
+
+
+def spending(data):
+    if not isinstance(data, dict) or set(data) - {"task", "project"}:
+        raise ValueError("limits")
+    out = {}
+    for kind in ("task", "project"):
+        goals = data.get(kind, {})
+        if not isinstance(goals, dict) or len(goals) > 200:
+            raise ValueError("limits")
+        out[kind] = {}
+        for k, value in goals.items():
+            if (
+                not isinstance(k, str)
+                or not 0 < len(k) <= 1200
+                or kind == "task"
+                and not re.fullmatch("[a-f0-9]{24}", k)
+            ):
+                raise ValueError("target")
+            if not isinstance(value, dict) or set(value) - {"tokens", "usd"}:
+                raise ValueError("limit")
+            tokens = value.get("tokens", 0)
+            usd = value.get("usd", 0)
+            if (
+                type(tokens) is not int
+                or not 0 <= tokens <= 9_000_000_000_000_000
+                or type(usd) not in (float, int)
+                or not math.isfinite(usd)
+                or not 0 <= usd <= 1e9
+                or not (tokens or usd)
+            ):
+                raise ValueError("amount")
+            out[kind][k] = dict(tokens=tokens, usd=usd)
+    return out
+
+
 def validate(cfg):
     def option(key, choices, default):
         value = cfg.get(key, default)
@@ -120,6 +168,9 @@ def validate(cfg):
         accountLabels=aliases("accountLabels", True),
         projectLabels=aliases("projectLabels"),
         priceHistory=history,
+        titleTasks=option("titleTasks", (True, False), False),
+        assignments=assignments(cfg.get("assignments", {})),
+        spending=spending(cfg.get("spending", {})),
         taskNotes=task_notes(cfg.get("taskNotes", {})),
     )
 

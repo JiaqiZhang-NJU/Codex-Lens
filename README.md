@@ -1,10 +1,10 @@
 # Codex Lens
 
-Windows 上的本地 Codex 用量面板 · v1.8.0
+Windows 上的本地 Codex 用量面板 · v1.9.0
 
 按任务、项目、模型或会话追踪 Token 消耗，从趋势图查看单次调用，还可以导出 CSV。程序只读取本机可用的 Codex 记录，不需要 API Key。
 
-[下载 Windows x64 稳定版](https://jqzhang.top/codex-lens/downloads/latest/CodexLens.exe) · [网站与预算试算](https://jqzhang.top/codex-lens/) · [校验文件](https://jqzhang.top/codex-lens/downloads/v1.8/SHA256SUMS.txt) · [反馈问题](https://github.com/JiaqiZhang-NJU/Codex-Lens/issues)
+[下载 Windows x64 稳定版](https://jqzhang.top/codex-lens/downloads/latest/CodexLens.exe) · [网站与预算试算](https://jqzhang.top/codex-lens/) · [校验文件](https://jqzhang.top/codex-lens/downloads/v1.9/SHA256SUMS.txt) · [反馈问题](https://github.com/JiaqiZhang-NJU/Codex-Lens/issues)
 
 双击 **CodexLens.exe**，面板会在默认浏览器中打开。首次运行会建立本地索引，无需安装 Python、Node.js 或浏览器插件。若要从源码运行，请看文末的构建步骤。
 
@@ -18,6 +18,12 @@ Windows 上的本地 Codex 用量面板 · v1.8.0
 这是独立开发的工具，与 OpenAI 官方用量页面分开运行。提交问题时，请勿上传原始会话日志、索引数据库或含个人信息的截图。
 
 [更新记录](CHANGELOG.md) · [开发路线](ROADMAP.md) · [GitHub 发布页](https://github.com/JiaqiZhang-NJU/Codex-Lens/releases)
+
+## v1.9 的变化
+
+在「使用报告」查看日、周、月、年用量，点击热力图看每天的活跃时段，导出匿名 HTML 或 PDF。在「任务分析」复核归属、比较模型成本并设置任务预算。「费用分析」集中显示未计价调用和项目预算。
+
+[使用说明](docs/insights.md) · [模拟年度报告 PDF](docs/examples/annual.pdf) · [浏览器预览](https://jqzhang.top/codex-lens/assets/v1.9/annual.html)
 
 ## v1.8 的变化
 
@@ -160,8 +166,14 @@ node --experimental-default-type=module tests/calc.mjs
 ./.venv/Scripts/python.exe tests/ledger_ui.py dist/CodexLens.exe
 ./.venv/Scripts/python.exe tests/forecast_ui.py dist/CodexLens.exe
 ./.venv/Scripts/python.exe tests/task_ui.py dist/CodexLens.exe
+./.venv/Scripts/python.exe tests/safety_ui.py dist/CodexLens.exe
+./.venv/Scripts/python.exe tests/vault_ui.py dist/CodexLens.exe
+./.venv/Scripts/python.exe tests/predictions_ui.py dist/CodexLens.exe
+./.venv/Scripts/python.exe tests/reports_ui.py dist/CodexLens.exe
+./.venv/Scripts/python.exe tests/recovery_exe.py dist/CodexLens.exe
+./.venv/Scripts/python.exe tests/compare.py --independent
 ./.venv/Scripts/python.exe tests/backtest.py
 ./.venv/Scripts/python.exe tests/backtest.py --independent
 ```
 
-界面测试默认使用临时生成的数据。运行 `tests/ui.py dist/CodexLens.exe --live` 会读取本机真实日志，使用临时索引与测试设置。该模式面向本机已有历史、当日有用量和额度记录的情况。`tests/task_ui.py dist/CodexLens.exe --live` 额外检查近期任务核对与账单布局，不生成真实记录截图。
+界面测试默认使用临时生成的数据。运行 `tests/ui.py dist/CodexLens.exe --live` 会读取本机真实日志，使用临时索引与测试设置。该模式面向本机已有历史、当日有用量和额度记录的情况。`tests/task_ui.py dist/CodexLens.exe --live` 额外检查近期任务核对与账单布局。`tests/reports_ui.py dist/CodexLens.exe --live` 核对年度用量和调用数。两者均不生成真实记录截图。

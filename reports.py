@@ -110,6 +110,7 @@ class Report:
     def __init__(self, folder, settings, titles, params, paths=None):
         if not isinstance(params, dict):
             raise ValueError()
+        self.folder = folder
         self.p = params
         self.route = string(params.get("route", "overview"), 30)
         self.a = integer(params.get("a", 0), 0, END)
@@ -118,6 +119,14 @@ class Report:
         self.page = integer(params.get("page", 1), 1, 100000000)
         self.sort = string(params.get("sort", "total"))
         self.unit = string(params.get("unit", "day"))
+        if self.route == "digest":
+            from digest import dates
+
+            self.a, self.b = dates(params.get("anchor", ""), params.get("period"))
+            today = datetime.fromtimestamp(self.now / 1000).replace(
+                hour=0, minute=0, second=0, microsecond=0
+            )
+            self.b = min(self.b, stamp(today + timedelta(days=1)))
         self.search = string(params.get("search", "")).strip().casefold()
         self.key = string(params.get("key", "project"))
         if self.route == "projects":
@@ -132,6 +141,8 @@ class Report:
         if not isinstance(self.filters, dict) or set(self.filters) - GROUPS:
             raise ValueError()
         self.filters = {k: string(v) for k, v in self.filters.items() if v != ""}
+        if self.route == "digest":
+            self.filters = {}
         self.cfg = settings
         self.titles = titles
         self.paths = paths or {}
@@ -387,6 +398,12 @@ class Report:
 
     def query(self):
         route = self.route
+        if route == "destinations":
+            return dict(choices=self.task_board().destinations())
+        if route == "digest":
+            from digest import generate
+
+            return generate(self)
         if route in ("settings", "quota"):
             return {}
         out = {"summary": self.aggregate()}
@@ -422,6 +439,12 @@ class Report:
                 billing=self.aggregate("billing"),
             )
         if route == "costs":
+            import spending
+
+            out["limits"] = spending.read(
+                self.folder, self.cfg, self.titles, self.paths, self.now
+            )
+            out["unpriced"] = self.aggregate("model", extra=" AND p0 IS NULL")
             a = stamp(
                 datetime.fromtimestamp(self.now / 1000).replace(
                     day=1, hour=0, minute=0, second=0, microsecond=0

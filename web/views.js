@@ -1,10 +1,12 @@
+import {recap} from './recap.js';
+import {spending,priceCoverage} from './controls.js';
 import {modelLabel} from './discretion.js';
 import {accountLabel,billLabels,day,buckets,DAY,HOUR} from './calc.js';
 import {colors,esc,icon,act,ib,dot,empty,segment,select,spark,ring,label,metrics,parts,bars,table,pagination,role,tierName,time,windowName,money,num,pct,short} from './widgets.js';
 
 import {taskPage} from './tasks.js';
 import {management} from './quota.js';
-const names={overview:'用量概览',reports:'用量报表',projects:'项目分析',models:'模型分析',sessions:'会话明细',tasks:'任务分析',quota:'额度管理',costs:'费用分析',quality:'数据质量',settings:'数据与设置'};
+const names={overview:'用量概览',reports:'用量报表',digest:'使用报告',projects:'项目分析',models:'模型分析',sessions:'会话明细',tasks:'任务分析',quota:'额度管理',costs:'费用分析',quality:'数据质量',settings:'数据与设置'};
 const ranges={today:'今天',yesterday:'昨天',week:'本周',month:'本月','7':'近 7 天','14':'近 14 天','30':'近 30 天','90':'近 90 天',all:'全部历史',custom:'自定义'};
 const blankFilters=()=>({project:'',model:'',effort:'',kind:'',tier:'',provider:'',account:'',billing:''});
 const initial=()=>({route:'overview',preset:'14',custom:[],filters:blankFilters(),metric:'token',unit:'day',page:1,search:'',sort:'total',tab:'project',group:'model',exclude:[],sessionMode:'root',selected:'',dialogPage:1,mode:'active'});
@@ -30,10 +32,10 @@ function sessionName(v,id){
 function header(v){
  const k=v.route;
  const active=k==='overview'?'overview':k;
- const link=r=>`<a class="navitem ${active===r?'on':''}" href="#${r}" ${active===r?'aria-current="page"':''}>${icon(r,19)}${names[r]}</a>`;
- const nav=`<div class="navgroup">数据分析</div>${['overview','reports','projects','models','sessions','tasks'].map(link).join('')}<div class="navgroup">订阅与费用</div>${['quota','costs','quality'].map(link).join('')}`;
+ const link=r=>`<a class="navitem ${active===r?'on':''}" href="#${r}" ${active===r?'aria-current="page"':''}>${icon(r==='digest'?'calendar':r,19)}${names[r]}</a>`;
+ const nav=`<div class="navgroup">数据分析</div>${['overview','reports','digest','projects','models','sessions','tasks'].map(link).join('')}<div class="navgroup">订阅与费用</div>${['quota','costs','quality'].map(link).join('')}`;
  const foot=`${link('settings')}<div class="footnote">${icon('monitor',17)}<div>本地运行<small>仅此设备可访问</small></div></div>`;
- const actions=`${ib('theme',v.cfg.theme==='dark'?'sun':'moon',v.cfg.theme==='dark'?'浅色模式':'深色模式')}${ib('refresh','refresh','立即扫描')}${k==='quality'||k==='settings'||k==='quota'||k==='tasks'?'':act('export',icon('export',16)+'导出明细','btn primary','',v.summary?.n?'':'disabled')}`;
+ const actions=`${ib('theme',v.cfg.theme==='dark'?'sun':'moon',v.cfg.theme==='dark'?'浅色模式':'深色模式')}${ib('refresh','refresh','立即扫描')}${k==='quality'||k==='settings'||k==='quota'||k==='tasks'||k==='digest'?'':act('export',icon('export',16)+'导出明细','btn primary','',v.summary?.n?'':'disabled')}`;
  return {nav,foot,actions}
 }
 function formatCost(x){
@@ -128,7 +130,7 @@ function browse(v,key,compact=false){
   return `<tr><td><button class="record" data-act="${actType}" data-key="${key}" data-value="${esc(u)}" title="${esc(v.cfg.hideNames?name:title)}">${mark}<span>${esc(name)}${compact?'':'<small>'+esc(subtitle)+'</small>'}</span></button></td>
   <td><strong>${num(x.total)}</strong><div class="meter"><b style="width:${summary.total?x.total/summary.total*100:0}%"></b></div></td>
   <td>${num(x.i-x.c)}</td><td>${num(x.c)}</td><td>${num(x.o)}</td><td>${num(x.q)}</td><td>${pct(x.c,x.i)}</td><td>${isSess?time(x.end):num(x.n)}</td><td>${formatCost(x)}</td>
-  <td>${act(actType,icon('right',16),'icon',u,`data-key="${key}" aria-label="查看${esc(name)}"`)}</td></tr>`
+  <td>${key==='project'&&!compact?act('projectBudget','预算','link',u):''}${act(actType,icon('right',16),'icon',u,`data-key="${key}" aria-label="查看${esc(name)}"`)}</td></tr>`
  });
  if(!rows.length)return empty(v.search?'没有匹配的记录':'所选范围暂无用量');
  return table(columns,rows,'records')+(compact?'':pagination(count,page,per))+(summary.missing?`<small class="note">* 金额只包含已定价的记录，有 ${num(summary.missing)} 条未计价。${act('goto','查看费用','link','costs')}</small>`:'')
@@ -144,14 +146,13 @@ function listing(v){
 
 
 function qualityView(v){
- const st=v.data.stats,models=v.report.unpriced;
+ const st=v.data.stats;
  const issues=[['无用量字段',st.missing],['异常记录',st.bad],['缺失父日志',st.orphans],['冲突待核对',st.conflicts],['累计差分补录',st.fallback],['读取失败文件',Object.keys(st.errors).length]];
  const mode=v.report.billing;
  const cells=(items)=>`<div class="facts">${items.map(([label,n])=>`<div><span>${label}</span><b>${num(n)}</b></div>`).join('')}</div>`;
  return filters(v)+`<section class="card prose"><div class="head"><h2>计费来源</h2><small>共 ${num(v.summary.n)} 条调用 · 可按账号筛选</small></div>${mode.length?table(['来源','记录','总 Token','缓存命中率','API 等值'],mode.map(x=>`<tr><td>${act('group',billLabels[x.key],'link',x.key,'data-key="billing"')}</td><td>${num(x.n)}</td><td>${num(x.total)}</td><td>${pct(x.c,x.i)}</td><td>${formatCost(x)}</td></tr>`),'details'):empty()}
  <p>订阅依据 OpenAI 会话的 ChatGPT 登录标识或当次套餐快照识别。只有日志明确标注 API 认证的调用才归为 API，缺少依据时保留未知。账号以本机代号区分，无法区分同一账号下的不同使用者。</p></section>
- <section class="card prose"><div class="head"><h2>未计价模型</h2>${act('pricing','编辑单价','btn')}</div>
- ${models.length?table(['模型','调用记录','总 Token'],models.map(x=>`<tr><td>${act('model',esc(x.key),'link',x.key)}</td><td>${num(x.n)}</td><td>${num(x.total)}</td></tr>`),'details'):'<p>当前区间没有未计价的调用。</p>'}</section>
+ ${priceCoverage(v)}
  <section class="card prose"><div class="head"><h2>日志完整性</h2><small>全部数据源 · 与筛选无关</small></div>
  ${cells(issues)}<p>无用量字段可能是单独上报的额度快照，不等于一次漏记。缺少父会话时无法完整核对继承历史。调用时间、轮次及模型相同但数值冲突时优先保留记录较完整的副本。</p>
  <h3>去重与合并</h3>${cells([['重复累计快照',st.repeats],['排除继承记录',st.inherited],['累计重置',st.resets],['重复文件',st.duplicates],['从副本补充调用',st.merged],['已读文件',st.loaded]])}
@@ -189,7 +190,7 @@ function costView(v){
  <div class="charts">${trend(v)}<section class="card distribution"><div class="head"><h2>费用构成</h2><small>USD</small></div><div class="donut">${ring(pay,money(x.cost),'已计价部分')}</div><div class="shares">${breakdown}</div></section></div>
  <section class="card valueBox"><div><h2>订阅价值对比</h2><p>${!m.n||m.n===m.missing?'本月没有可计价的订阅调用，暂不计算月费倍数。':sub?`本月已计价订阅调用按 API 估算为 <b>${money(m.cost)}</b>，约为你填写的月费 ${money(sub)} 的 <b>${(m.cost/sub).toFixed(2)} 倍</b>。`:'填写每月实际支付的订阅费，即可与本月已计价的 API 等值比较。'}</p><small>按本自然月和当前筛选维度计算，忽略上方日期。仅含识别到的 OpenAI 订阅调用，排除自动审批、API 及来源不明的记录。金额仅供参考。</small></div>${act('pricing',icon('settings',16)+'设置单价与月费','btn')}</section>
  <section class="card rankbox"><div class="head"><h2>各模型费用</h2><small>${num(x.missing)} 条记录未计价</small></div>${browse({...v,sort:'cost'},'model')}</section>
- ${savings(v)}${priceNote(v)}`
+ ${priceCoverage(v)}${spending(v)}${savings(v)}${priceNote(v)}`
 }
 function priceNote(v){
  return `<section class="card prose"><h2>计价说明</h2><p>优先按调用当天生效的单价计算，更早记录采用基础模拟价或 2026-12-31 的参考价，单位为美元。普通输入、缓存命中、缓存写入和输出分别计价。推理已包含在输出内。未提供单价的模型不参与金额合计，包括无法确认底层模型的自动审批。</p>
@@ -230,6 +231,7 @@ function settingsView(v){
  <p>每个去重后的用量事件记为一条调用。排除累计快照重复和可核对的分支继承记录。优先采用单次用量，缺失时才从累计值推算。项目以工作目录归类。日志缺失、旧版格式和未留存的云端任务都可能造成差异。</p></section>${priceNote(v)}<small>Codex Lens ${esc(v.data.version)}　·　<a href="NOTICE.txt" target="_blank" rel="noopener" class="link">第三方许可</a></small>`
 }
 function view(v){
+ if(v.route==='digest')return recap(v);
  if(v.route==='settings')return settingsView(v);
  if(v.route==='quality')return qualityView(v);
  if(v.route==='quota')return management(v);

@@ -1,3 +1,5 @@
+import {recapAction} from './recap.js';
+import {controlActions,controlAction} from './controls.js';
 import {fieldPicker,preview} from './discretion.js';
 import {billDialog,editTask,changeNotes,saveReport} from './tasks.js';
 import {bookActions,bookAction} from './ledger.js';
@@ -80,6 +82,7 @@ function applyMeta(obj){
 function paintTheme(){document.documentElement.dataset.theme=v.cfg.theme}
 function query(){
  const {route,a,b,now,sort,unit,filters,search}=v;
+ if(route==='digest')return {route,now,period:v.reportPeriod||'month',anchor:v.reportAnchor||day(now)};
  const key=route==='sessions'?v.sessionMode:route==='models'?v.group:route==='overview'?v.tab:'project';
  const page=['models','projects','sessions','tasks','costs'].includes(route)?v.page:1;
  return {route,a,b,now,sort,unit,filters,search,key,page}
@@ -356,6 +359,7 @@ async function desktopAction(a,x,btn){
 async function handle(btn){
  const {act:a,value:x,key}=btn.dataset;
  hideTip();
+ if(a.startsWith('digest'))return recapAction(a,x,{v,paint,render,toast});
  if(a==='taskBill')return showTask({...query(),search:'',task:x});
  if(a==='taskAll')return showTask({route:'tasks',task:x,fullScope:true});
  if(a==='taskPage')return showTask(v.detail.params,+x);
@@ -375,6 +379,7 @@ async function handle(btn){
   v.picked=new Set();v.pickNames={};v.search='';v.page=1;
   return save({taskNotes})
  }
+ if(controlActions.has(a)){await saveQueue;return controlAction(a,x,{v,open,request,options,save,toast,sync,close,modal,bookAction})}
  if(bookActions.has(a)){await saveQueue;return bookAction(a,x,{v,open,request,options,save,toast,sync,close})}
  switch(a){
  case 'retry':return sync();
@@ -483,6 +488,10 @@ document.addEventListener('click',e=>{
  if(btn&&!btn.disabled)handle(btn).catch(err=>{console.error(err);toast('操作失败，请重试')})
 });
 document.addEventListener('change',e=>{
+ if(e.target.id==='digestDate'){
+  if(!e.target.value||!e.target.checkValidity()){toast('请选择有效日期');return}
+  v.reportAnchor=e.target.value;v.digestDay='';render();return
+ }
  if(e.target.classList.contains('taskPick')){
   const k=e.target.dataset.task;
   v.pickNames??={};

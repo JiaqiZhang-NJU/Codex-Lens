@@ -1,3 +1,4 @@
+import {taskTools,badge} from './controls.js';
 import {modelLabel} from './discretion.js';
 import {esc,act,empty,icon,num,money,time,pct,pagination,table,role,windowName,select} from './widgets.js';
 
@@ -8,7 +9,7 @@ const uid=k=>k.slice(0,5).toUpperCase();
 const stat=(a,b,c='')=>`<div><small>${a}</small><strong>${b}</strong><small>${c}</small></div>`;
 const label=t=>`<span class="taskTag">${esc(t)}</span>`;
 
-const connection=(kind,link)=>link===1?'父子轮次相同':link===2?'按时间推断':kind==='main'?'主会话':'父轮次未确认';
+const connection=(kind,link)=>link===3?'手动指定':link===1?'父子轮次相同':link===2?'按时间推断':kind==='main'?'主会话':'父轮次未确认';
 
 function span(x){
  const sec=Math.round((x.end-x.start)/1000);
@@ -23,10 +24,10 @@ export function taskPage(v){
  <div class="head"><h2>任务用量核对</h2><span class="pill ${match?'':'risk'}">${match?'已核对 · '+num(s.n)+' 次调用':'与全局汇总有差异'}</span></div>
  <div class="billStats">${stat('当前范围总 Token',num(s.total),'输入与输出合计')+stat('任务内 Token',num(a.total),num(a.items)+' 个任务 · '+num(a.n)+' 次调用')+stat('未归属 Token',num(u.total),u.n?act('taskBill','查看 '+num(u.n)+' 次调用','link','unassigned'):'无缺失轮次')+stat('子智能体占比',pct(a.agents+u.agents,s.total),num(a.agents+u.agents)+' Token')}</div>
  <div class="taskStack" aria-label="已归属与未归属用量" style="background:${s.total?'var(--orange)':'var(--track)'}"><i style="width:${s.total?100*a.total/s.total:0}%"></i></div>
- <small>每次用户提问对应一个轮次。没有轮次标识的记录单列。已按时间推断关联 ${num(a.inferred)} Token。搜索只影响下方排行。</small></section>`;
+ <div class="head taskPrefs"><small>默认按轮次归集，缺少标识的记录单列。已按时间推断关联 ${num(a.inferred)} Token，人工指定 ${num(a.manualN)} 次。搜索只影响下方排行。</small>${act('titleTasks',v.cfg.titleTasks?'已启用会话标题':'使用会话标题命名','btn'+(v.cfg.titleTasks?' chosen':''),'',v.cfg.hideNames?'disabled':'')}</div></section>`;
  const max=Math.max(1,...list.map(x=>x.total));
  const rows=list.map((x,i)=>`<tr><td><input type="checkbox" class="taskPick" data-task="${x.k}" aria-label="选择 ${esc(x.name)}" ${picked.has(x.k)?'checked':''}></td>
- <td><div class="row"><span class="rank">${(page-1)*15+i+1}</span><div>${act('taskBill',esc(x.name),'taskName',x.k)}
+ <td><div class="row"><span class="rank">${(page-1)*15+i+1}</span><div>${act('taskBill',esc(x.name),'taskName',x.k)} ${badge(x)}
  <small>${esc(x.projects>1?x.projects+' 个项目':x.projectName)} · ${time(x.start)} ${x.members>1?' · 已合并 '+x.members+' 项':''}</small></div></div>
  ${x.tags.length?`<div class="taskLabels">${x.tags.map(label).join('')}</div>`:''}</td>
  <td><b>${num(x.total)}</b><div class="meter"><b style="width:${100*x.total/max}%"></b></div></td><td>${num(x.n)}</td>
@@ -78,7 +79,7 @@ export function billDialog(v,modal){
  const distribution=parts.map((amount,i)=>`<i style="width:${100*amount/total}%"></i>`).join('');
  const errors=d.anomalies.map(a=>`<div class="taskIssue"><time>${time(a.t,true)}</time><span>${anomaly(a)}</span></div>`).join('');
  const models=d.modelCosts.map(m=>`<tr><td>${esc(modelLabel(v,m.model))}</td><td>${esc(m.effort||'未记录')}</td><td>${num(m.n)}</td><td>${num(m.total)}</td><td>${pct(m.c,m.i)}</td><td>${cash(m)}</td></tr>`);
- const peers=d.edges.map(e=>`<tr><td>${role[e.kind]} #${e.id}</td><td>${e.parent?'#'+e.parent:'—'}</td><td>${all?'缺少轮次':connection(e.kind,e.link)}</td><td>${num(e.total)}</td><td>${pct(e.total,x.total)}</td></tr>`);
+ const peers=d.edges.map(e=>`<tr><td>${role[e.kind]} #${e.id}</td><td>${e.parent?'#'+e.parent:'—'}</td><td>${all&&e.link!==3?'缺少轮次':connection(e.kind,e.link)}</td><td>${num(e.total)}</td><td>${pct(e.total,x.total)}</td></tr>`);
  const canSplit=Object.values(v.cfg.taskNotes||{}).some(m=>m.into===k);
  const title=all?'未归属调用':'任务账单 · '+x.name;
  const scope=!!v.detail.params.fullScope;
@@ -90,7 +91,8 @@ export function billDialog(v,modal){
  <div class="taskStack">${distribution}</div>
  <div class="head billLegend">${['主会话','子智能体','自动审批'].map((l,i)=>`<span>${l}　<b>${num(parts[i])}</b> · ${pct(parts[i],x.total)}</span>`).join('')}</div>
  <small>输入 ${num(x.i)} · 其中缓存写入 ${num(x.w)} · 输出 ${num(x.o)} · 时间按首末调用计算，可能包含休息时间。</small>
- ${all?'<p>这些记录没有轮次标识。这里只汇总调用，不能将它们视作同一任务。</p>':`<section class="billQuota">${d.accounts.length?d.accounts.map(a=>`<b>${change(a)}</b>`).join(''):'没有可核对的同期额度变化。'}<small>额度为账号级快照，可能包含并发或其他设备的使用，无法直接归因于本任务。</small></section>`}
+ ${taskTools(v,d)}
+ ${all?'<p>未归属记录可能没有轮次标识，也可能是手动移入的调用。请逐个复核来源。</p>':`<section class="billQuota">${d.accounts.length?d.accounts.map(a=>`<b>${change(a)}</b>`).join(''):'没有可核对的同期额度变化。'}<small>额度为账号级快照，可能包含并发或其他设备的使用，无法直接归因于本任务。</small></section>`}
  ${!all?`<h3>异常与节省建议</h3><ul>${advice(d).map(t=>'<li>'+esc(t)+'</li>').join('')}</ul>
  ${errors?'<small>按时间显示前 12 个异常点</small>'+errors:''}
  <h3>同类任务与下次预算</h3>${budgetPanel(v,d.peers,d.accounts)}`:''}
@@ -153,7 +155,7 @@ export function reportText(v){
  '调用 '+x.n+' 次　总 Token '+x.total,'输入 '+x.i+'　其中缓存命中 '+x.c+'　缓存写入 '+x.w+'　命中率 '+pct(x.c,x.i),
  '输出 '+x.o+'　其中推理 '+x.q,'API 等值 '+price(x)+'　未计价 '+x.missing+' 次',
  '主会话 '+(x.total-x.agents-x.approval)+'　子智能体 '+x.agents+'　自动审批 '+x.approval,
- '按时间推断关联 '+x.inferred+' Token');
+ '按时间推断关联 '+x.inferred+' Token，人工指定 '+x.manualN+' 次。');
  if(x.k!=='unassigned'){
   lines.push('','节省建议',...advice(data));
   lines.push('上下文增长 '+data.counts.context+' 次　缓存骤降 '+data.counts.cache+' 次');
@@ -164,6 +166,7 @@ export function reportText(v){
   const p=data.peers;
   lines.push('','下次预算');
   if(p?.n>=3){
+   lines.push('按同类任务第 75 分位至中位数参考，可能少用 '+p.savings.join('～')+' Token。工作量不同，不能保证节省。');
    lines.push('参考 '+p.n+' 个同'+p.basis+'历史任务，中位数 '+Math.round(p.tokens)+' Token，建议预留 '+p.buffer+' Token（第 75 百分位）。');
    if(p.budget!=null)lines.push('完整计价样本 '+p.priced+' 个，建议预留 $'+p.budget.toFixed(6)+' API 等值。');
    if(!anon)for(const z of p.breakdown)lines.push([z.model,z.effort,z.n+' 个任务','中位数 '+z.tokens+' Token',z.cost==null?'价格样本不足':price(z)].join('　'))

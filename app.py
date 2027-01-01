@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 import argparse
+from datetime import date
 from concurrent.futures import Future
 from queue import SimpleQueue, Empty
 import maintenance
@@ -28,6 +29,8 @@ import webbrowser
 from urllib.parse import urlparse
 
 import storage
+import spending
+import digest
 from watch import Watch
 import preferences
 from transfer import Pages
@@ -42,6 +45,9 @@ ASSETS = {
     "discretion.js": ("discretion.js", "text/javascript"),
     "sealed.js": ("sealed.js", "text/javascript"),
     "ledger.js": ("ledger.js", "text/javascript"),
+    "share.js": ("share.js", "text/javascript"),
+    "recap.js": ("recap.js", "text/javascript"),
+    "controls.js": ("controls.js", "text/javascript"),
     "evidence.js": ("evidence.js", "text/javascript"),
     "personal.js": ("personal.js", "text/javascript"),
     "tasks.js": ("tasks.js", "text/javascript"),
@@ -104,6 +110,8 @@ class Monitor:
         except (ValueError, TypeError, OSError):
             self.view = preferences.validate({})
         self.alerts = Alerts(folder)
+        self.budget_stamp = None
+        self.spending = []
         self.quotas = []
         self.desktop = Desktop()
         self.startup = None
@@ -202,6 +210,7 @@ class Monitor:
 
     def scan(self):
         idx = None
+        last_report_day = None
         watch = Watch(self.roots)
         watch.arm()
         manual = True
@@ -333,8 +342,10 @@ class Monitor:
                             + self.recent
                         )[:8]
                         save_json(self.audit, self.recent)
+                    today = date.today()
                     if (
                         changed
+                        or last_report_day != today
                         or not self.revision
                         or self.error
                         or task in ("restore", "merge", "discard")
@@ -365,6 +376,7 @@ class Monitor:
                         ]
                         payload = dict(
                             stats=stats,
+                            recaps=digest.recent(idx.db, today),
                             quotas=compact,
                             version=maintenance.VERSION,
                             rates=metrics.RATES,
@@ -381,6 +393,7 @@ class Monitor:
                             }
                             self.quotas = quotas
                             self.data = data
+                            last_report_day = today
                             self.revision += 1
                     if time.monotonic() >= self.due:
                         self.due = time.monotonic() + 60
@@ -396,7 +409,19 @@ class Monitor:
                     self.last = int(time.time() * 1000)
                     try:
                         cfg = self.settings
-                        notice = self.alerts.check(self.quotas, cfg, self.last)
+                        budget_stamp = (
+                            self.revision,
+                            self.settings_version,
+                            spending.periods(self.last)[0],
+                        )
+                        if budget_stamp != self.budget_stamp:
+                            self.spending = spending.read(
+                                self.folder, cfg, self.titles, self.paths, self.last
+                            )
+                            self.budget_stamp = budget_stamp
+                        notice = self.alerts.check(
+                            self.quotas, cfg, self.last, self.spending
+                        )
                         if notice and cfg["notify"]:
                             self.desktop.notify(notice)
                     except OSError:

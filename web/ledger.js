@@ -203,7 +203,7 @@ export async function bookAction(a,x,ctx){
    if(c.privateMode)return toast('请先关闭统一隐私模式再编辑价格');
    await options();
    const redraw=model=>{open(calendar(v,model));const el=document.querySelector('[data-sel=calendarModel]');el.onchange=()=>redraw(el.value)};
-   return redraw()
+   return redraw(x)
  }
  if(a==='deleteDate'||a==='saveDate'){
    const model=document.querySelector('[data-sel=calendarModel]').value;

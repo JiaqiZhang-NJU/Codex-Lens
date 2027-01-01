@@ -45,7 +45,7 @@ class Alerts:
         except (ValueError, OSError, AttributeError):
             self.sent = {}
 
-    def check(self, quotas, cfg, now):
+    def check(self, quotas, cfg, now, scoped=()):
         if not cfg["alerts"] or quiet(cfg["quiet"], now):
             return ""
         sent = {k: v for k, v in self.sent.items() if v + TOLERANCE > now}
@@ -79,12 +79,30 @@ class Alerts:
                         else ""
                     )
                     lines.append(prefix + name + "额度" + "，" + "，".join(warnings))
+        # One alert for each crossed measure, scope, threshold and budget period.
+        for row in scoped:
+            hits = []
+            for field in row["exceeded"]:
+                identity = [row["kind"], row["key"], field, row["limits"][field]]
+                key = (
+                    "limit-"
+                    + hashlib.sha256(json.dumps(identity).encode()).hexdigest()[:24]
+                )
+                if sent.get(key) == row["expires"]:
+                    continue
+                sent[key] = row["expires"]
+                hits.append("Token" if field == "tokens" else "API 等值")
+            if hits:
+                scope = "项目本月" if row["kind"] == "project" else "任务累计"
+                lines.append(
+                    scope + "的" + "、".join(hits) + "达到预算，请查看费用分析"
+                )
         if sent != self.sent:
             tmp = self.path.with_suffix(".tmp")
             tmp.write_text(json.dumps(sent), encoding="utf8")
             tmp.replace(self.path)
             self.sent = sent
         if lines:
-            self.last = {"at": now, "message": " / ".join(lines)}
+            self.last = {"at": now, "message": " / ".join(dict.fromkeys(lines))}
             return self.last["message"]
         return ""

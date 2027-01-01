@@ -16,21 +16,12 @@ import vault
 
 
 def summary(idx, cfg=None):
-    links = tasks.lineage(idx.db)
-    notes = (cfg or {}).get("taskNotes", {})
-
-    def identity(sid, turn):
-        k = tasks.key(*links.get((sid, turn), ((sid, turn), False))[0])
-        return notes.get(k, {}).get("into") or k
-
-    total_tasks = len(
-        {
-            identity(sid, turn)
-            for sid, turn in idx.db.execute(
-                "SELECT DISTINCT sid,turn FROM task_hours WHERE turn<>''"
-            )
-        }
-    )
+    group = tasks.Attribution(idx.db, cfg or {})
+    records = {
+        group.merged(group.resolve(sid, turn))
+        for sid, turn in idx.db.execute("SELECT DISTINCT sid,turn FROM task_hours")
+    }
+    total_tasks = len(records - {tasks.UNKNOWN})
     rows, total = idx.db.execute(
         "SELECT count(*),coalesce(sum(i+o),0) FROM calls WHERE hidden=0"
     ).fetchone()
