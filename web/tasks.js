@@ -1,6 +1,8 @@
 import {esc,act,empty,icon,num,money,time,pct,pagination,table,role,windowName,select} from './widgets.js';
 
-const cash=x=>x.cost==null||x.missing===x.n?'未计价':money(x.cost,4)+(x.missing?' *':'');
+// A single call has a nullable cost. Only aggregates include the call counts.
+const unpriced=x=>x.cost==null||(x.n>0&&x.missing===x.n);
+const cash=x=>unpriced(x)?'未计价':money(x.cost,4)+(x.missing?' *':'');
 const uid=k=>k.slice(0,5).toUpperCase();
 const stat=(a,b,c='')=>`<div><small>${a}</small><strong>${b}</strong><small>${c}</small></div>`;
 const label=t=>`<span class="taskTag">${esc(t)}</span>`;
@@ -144,7 +146,7 @@ export function reportText(v){
  const data=v.detail.data,x=data.bill,anon=v.cfg.anonymousExport||v.cfg.hideNames;
  const title=x.k==='unassigned'?'未归属调用':anon?'任务分析':x.name;
  const lines=['Codex Lens · '+title];
- const price=x=>x.cost==null||x.n===x.missing?'未计价':'$'+x.cost.toFixed(6)+(x.missing?'（仅已计价部分）':'');
+ const price=x=>unpriced(x)?'未计价':'$'+x.cost.toFixed(6)+(x.missing?'（仅已计价部分）':'');
  if(!anon)lines.push('项目 '+(x.projects>1?x.projects+' 个项目':x.projectName),'标签 '+(x.tags.join(' / ')||'无'),time(x.start,true)+' 至 '+time(x.end,true));
  lines.push(v.detail.params.fullScope?'范围为全部历史':'范围为打开账单时的筛选结果','', '用量账单',
  '调用 '+x.n+' 次　总 Token '+x.total,'输入 '+x.i+'　其中缓存命中 '+x.c+'　缓存写入 '+x.w+'　命中率 '+pct(x.c,x.i),

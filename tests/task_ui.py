@@ -29,14 +29,14 @@ def fixture(home):
             ),
         )
 
-    def turn(t, name, fast=False):
+    def turn(t, name, fast=False, model=None):
         return ui.record(
             t,
             "turn_context",
             dict(
                 turn_id=name,
                 effort="medium" if fast else "high",
-                model="gpt-6.2-sol" if fast else "gpt-6.3-astra",
+                model=model or ("gpt-6.2-sol" if fast else "gpt-6.3-astra"),
             ),
         )
 
@@ -81,7 +81,9 @@ def fixture(home):
         total += 48100
     (root / "rollout-child.jsonl").write_bytes(sub)
     (root / "rollout-none.jsonl").write_bytes(
-        new("no-turn") + turn(start, "") + call(start - timedelta(hours=1), 100, 60, 40)
+        new("no-turn")
+        + turn(start, "", model="no-known-price")
+        + call(start - timedelta(hours=1), 100, 60, 40)
     )
     return log, total, call(start + timedelta(minutes=80), 51200, 46800, 800, 34.6)
 
@@ -151,6 +153,11 @@ def run(browser, folder):
         expect(bill).to_contain_text("缓存下降")
         expect(bill).to_contain_text("上下文增长")
         expect(bill).to_contain_text("3.2 个百分点")
+        # A call has a cost but no aggregate counts. Verify its own amount.
+        amounts = page.locator(".taskCalls tbody tr td:last-child")
+        expect(amounts).to_have_count(30)
+        expect(amounts.first).to_have_text("$0.1098")
+        displayed = amounts.all_text_contents()
         expect(page.locator(".peerRows tbody tr")).to_have_count(2)
         click("taskEdit")
         page.locator("#taskName").fill("开发并发布 Atlas Studio")
@@ -176,16 +183,27 @@ def run(browser, folder):
         page.wait_for_selector("#snapshotNote", state="visible")
         page.locator("[data-act=taskPage][data-value='2']").click()
         expect(page.locator(".taskCalls tbody tr")).to_have_count(19)
+        displayed.extend(amounts.all_text_contents())
         path = filename("exportDetail", "task.csv")
         with path.open(encoding="utf-8-sig", newline="") as f:
             rows = list(csv.reader(f))[1:]
         assert len(rows) == 49 and sum(int(r[16]) for r in rows) == total
+        # Both pages and the CSV must use the same prices and snapshot.
+        for shown, row in zip(displayed, rows, strict=True):
+            assert (
+                shown.startswith("$")
+                and abs(float(shown[1:]) - float(row[17])) <= 0.00005001
+            ), (shown, row[17])
         click("taskReload")
         expect(bill).to_contain_text(f"{total + 52000:,}")
         close()
         page.locator(".taskIntro [data-act=taskBill]").click()
         expect(bill).to_contain_text("没有轮次标识")
         expect(page.locator(".taskCalls tbody tr")).to_have_count(1)
+        expect(amounts).to_have_text("未计价")
+        expect(page.locator(".taskModels tbody tr td:last-child")).to_have_text(
+            "未计价"
+        )
         close()
         for i in [0, 1]:
             page.locator(".taskPick").nth(i).check()

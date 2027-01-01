@@ -1,10 +1,10 @@
 # Codex Lens
 
-Windows 上的本地 Codex 用量面板 · v1.6.0
+Windows 上的本地 Codex 用量面板 · v1.6.1
 
 按任务、项目、模型或会话追踪 Token 消耗，从趋势图查看单次调用，还可以导出 CSV。程序只读取本机可用的 Codex 记录，不需要 API Key。
 
-[下载 Windows x64 稳定版](https://jqzhang.top/codex-lens/downloads/latest/CodexLens.exe) · [网站与预算试算](https://jqzhang.top/codex-lens/) · [校验文件](https://jqzhang.top/codex-lens/downloads/v1.6/SHA256SUMS.txt) · [反馈问题](https://github.com/JiaqiZhang-NJU/Codex-Lens/issues)
+[下载 Windows x64 稳定版](https://jqzhang.top/codex-lens/downloads/latest/CodexLens.exe) · [网站与预算试算](https://jqzhang.top/codex-lens/) · [校验文件](https://jqzhang.top/codex-lens/downloads/v1.6.1/SHA256SUMS.txt) · [反馈问题](https://github.com/JiaqiZhang-NJU/Codex-Lens/issues)
 
 双击 **CodexLens.exe**，面板会在默认浏览器中打开。首次运行会建立本地索引，无需安装 Python、Node.js 或浏览器插件。若要从源码运行，请看文末的构建步骤。
 
@@ -20,6 +20,8 @@ Windows 上的本地 Codex 用量面板 · v1.6.0
 [更新记录](CHANGELOG.md) · [开发路线](ROADMAP.md) · [GitHub 发布页](https://github.com/JiaqiZhang-NJU/Codex-Lens/releases)
 
 ## v1.6 的变化
+
+**v1.6.1** 修正了任务时间线中单次调用的费用显示。升级后可直接查看已有记录，无需重新导入。
 
 在 **任务分析** 按最近使用、Token 或费用找任务。点开一张账单，查看每次调用的时间、输入与输出、子智能体占比、缓存变化和费用。为相近任务设置同一标签，积累至少 3 条历史记录后可查看下次预算建议。
 
