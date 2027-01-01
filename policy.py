@@ -5,6 +5,43 @@ import math
 import re
 
 
+def task_notes(data):
+    """Keep names and explicit merges independent of the rebuildable index."""
+
+    def valid(k):
+        return isinstance(k, str) and re.fullmatch("[a-f0-9]{24}", k)
+
+    def label(x, n):
+        if not isinstance(x, str) or len(x) > n or any(ord(c) < 32 for c in x):
+            raise ValueError("label")
+        x.encode("utf8")
+        return x.strip()
+
+    if not isinstance(data, dict) or len(data) > 2000:
+        raise ValueError("tasks")
+    result = {}
+    for k, meta in data.items():
+        if (
+            not valid(k)
+            or not isinstance(meta, dict)
+            or set(meta) - {"name", "tags", "into"}
+        ):
+            raise ValueError("task")
+        into = meta.get("into", "")
+        if into != "" and (not valid(into) or into == k):
+            raise ValueError("merge")
+        tags = meta.get("tags", [])
+        if not isinstance(tags, list) or len(tags) > 8:
+            raise ValueError("tags")
+        name = label(meta.get("name", ""), 80)
+        tags = list(dict.fromkeys(t for t in (label(x, 20) for x in tags) if t))
+        if name or tags or into:
+            result[k] = dict(name=name, tags=tags, into=into)
+    if any(result.get(x["into"], {}).get("into") for x in result.values()):
+        raise ValueError("nested merge")
+    return result
+
+
 def validate(cfg):
     def option(key, choices, default):
         value = cfg.get(key, default)
@@ -72,6 +109,7 @@ def validate(cfg):
         accountLabels=aliases("accountLabels", True),
         projectLabels=aliases("projectLabels"),
         priceHistory=history,
+        taskNotes=task_notes(cfg.get("taskNotes", {})),
     )
 
 

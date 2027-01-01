@@ -33,7 +33,12 @@ def validate(obj):
         raise ValueError()
     filters = {k: string(v) for k, v in filters.items() if v}
     sorts = obj.get("sorts", {})
-    if not isinstance(sorts, dict) or set(sorts) - {"projects", "models", "sessions"}:
+    if not isinstance(sorts, dict) or set(sorts) - {
+        "projects",
+        "models",
+        "sessions",
+        "tasks",
+    }:
         raise ValueError()
     if any(string(x) not in SORT for x in sorts.values()):
         raise ValueError()

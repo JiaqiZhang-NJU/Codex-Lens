@@ -40,6 +40,7 @@ ASSETS = {
     "main.css": ("main.css", "text/css"),
     "ledger.js": ("ledger.js", "text/javascript"),
     "personal.js": ("personal.js", "text/javascript"),
+    "tasks.js": ("tasks.js", "text/javascript"),
     "quota.js": ("quota.js", "text/javascript"),
     "main.js": ("main.js", "text/javascript"),
     "calc.js": ("calc.js", "text/javascript"),

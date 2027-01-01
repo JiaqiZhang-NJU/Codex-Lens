@@ -1,8 +1,9 @@
 import {accountLabel,billLabels,day,buckets,DAY,HOUR} from './calc.js';
 import {colors,esc,icon,act,ib,dot,empty,segment,select,spark,ring,label,metrics,parts,bars,table,pagination,role,tierName,time,windowName,money,num,pct,short} from './widgets.js';
 
+import {taskPage} from './tasks.js';
 import {management} from './quota.js';
-const names={overview:'用量概览',reports:'用量报表',projects:'项目分析',models:'模型分析',sessions:'会话明细',quota:'额度管理',costs:'费用分析',quality:'数据质量',settings:'数据与设置'};
+const names={overview:'用量概览',reports:'用量报表',projects:'项目分析',models:'模型分析',sessions:'会话明细',tasks:'任务分析',quota:'额度管理',costs:'费用分析',quality:'数据质量',settings:'数据与设置'};
 const ranges={today:'今天',yesterday:'昨天',week:'本周',month:'本月','7':'近 7 天','14':'近 14 天','30':'近 30 天','90':'近 90 天',all:'全部历史',custom:'自定义'};
 const blankFilters=()=>({project:'',model:'',effort:'',kind:'',tier:'',provider:'',account:'',billing:''});
 const initial=()=>({route:'overview',preset:'14',custom:[],filters:blankFilters(),metric:'token',unit:'day',page:1,search:'',sort:'total',tab:'project',group:'model',exclude:[],sessionMode:'root',selected:'',dialogPage:1,mode:'active'});
@@ -28,9 +29,9 @@ function header(v){
  const k=v.route;
  const active=k==='overview'?'overview':k;
  const link=r=>`<a class="navitem ${active===r?'on':''}" href="#${r}" ${active===r?'aria-current="page"':''}>${icon(r,19)}${names[r]}</a>`;
- const nav=`<div class="navgroup">数据分析</div>${['overview','reports','projects','models','sessions'].map(link).join('')}<div class="navgroup">订阅与费用</div>${['quota','costs','quality'].map(link).join('')}`;
+ const nav=`<div class="navgroup">数据分析</div>${['overview','reports','projects','models','sessions','tasks'].map(link).join('')}<div class="navgroup">订阅与费用</div>${['quota','costs','quality'].map(link).join('')}`;
  const foot=`${link('settings')}<div class="footnote">${icon('monitor',17)}<div>本地运行<small>仅此设备可访问</small></div></div>`;
- const actions=`${ib('theme',v.cfg.theme==='dark'?'sun':'moon',v.cfg.theme==='dark'?'浅色模式':'深色模式')}${ib('refresh','refresh','立即扫描')}${k==='quality'||k==='settings'||k==='quota'?'':act('export',icon('export',16)+'导出明细','btn primary','',v.summary?.n?'':'disabled')}`;
+ const actions=`${ib('theme',v.cfg.theme==='dark'?'sun':'moon',v.cfg.theme==='dark'?'浅色模式':'深色模式')}${ib('refresh','refresh','立即扫描')}${k==='quality'||k==='settings'||k==='quota'||k==='tasks'?'':act('export',icon('export',16)+'导出明细','btn primary','',v.summary?.n?'':'disabled')}`;
  return {nav,foot,actions}
 }
 function formatCost(x){
@@ -228,6 +229,7 @@ function view(v){
  if(v.route==='quota')return management(v);
  if(!v.data.stats.records)return `<section class="card">${empty('还没有可统计的用量记录')}<p>请确认数据源目录中存在 Codex 会话日志。新记录写入后会自动显示。</p><a class="link" href="#settings">检查数据源 ${icon('arrow')}</a></section>`;
  if(v.route==='overview')return compareCards(v)+filters(v)+`<div class="charts">${trend(v)}${distribution(v)}</div>`+ranking(v);
+ if(v.route==='tasks')return filters(v)+taskPage(v);
  if(v.route==='costs')return filters(v)+costView(v);
  if(v.route==='reports')return filters(v)+summary(v)+reports(v);
  return filters(v)+summary(v)+listing(v)

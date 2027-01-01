@@ -60,13 +60,17 @@ def health(idx):
         "SELECT coalesce(sum(n),0),coalesce(sum(i+o),0) FROM hourly"
     ).fetchone()
     c = db.execute("SELECT coalesce(sum(n),0) FROM threads").fetchone()[0]
+    tasks = db.execute(
+        "SELECT coalesce(sum(n),0),coalesce(sum(i+o),0) FROM task_hours"
+    ).fetchone()
     integrity = db.execute("PRAGMA quick_check").fetchone()[0] == "ok"
     return dict(
-        ok=integrity and a == b and a[0] == c,
+        ok=integrity and a == b == tasks and a[0] == c,
         integrity=integrity,
         rows=a[0],
         total=a[1],
         hourly=b[1],
+        tasks=tasks[1],
         sessions=c,
     )
 

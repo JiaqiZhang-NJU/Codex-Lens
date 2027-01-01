@@ -319,3 +319,46 @@ dt{color:var(--muted)}dd{text-align:right;overflow-wrap:anywhere}
 .slotRow i{background:color-mix(in srgb,var(--blue) var(--mass),var(--track));height:22px;border-radius:4px}
 @media(max-width:920px){.quotaFacts{grid-template-columns:1fr 1fr}.profiles strong{font-size:16px}.personal .head small{flex-wrap:wrap}}
 @media(max-width:640px){.profiles,.planRows{grid-template-columns:1fr;gap:10px}.profiles>div{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:9px}.profiles>div small:last-child{display:none}.profiles strong,.quotaFacts strong{font-size:14px}.slotRow>div:not(.head){gap:1px}.slotRow i{border-radius:2px}.slotRow{grid-template-columns:36px minmax(0,1fr) 58px;gap:5px}.personal small{font-size:11px}.trialChart{grid-template-columns:30px minmax(0,1fr);gap:6px}.checkDates{margin-left:36px}.checkDates small{font-size:10px}.pairs{height:100px}}
+
+.taskIntro .head,.bill .head,.taskRank>.head{flex-wrap:wrap;gap:10px}
+.billStats,.budgetLine{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:20px 0}
+.billStats strong,.budgetLine strong{display:block;font-size:clamp(17px,1.5vw,23px);margin:5px 0;letter-spacing:-.3px;overflow-wrap:anywhere}
+.taskStack{height:8px;border-radius:8px;overflow:hidden;background:var(--orange);margin:15px 0;display:flex}
+.taskStack i{background:var(--blue)}
+.taskStack i:nth-child(2){background:var(--green)}
+.taskStack i:nth-child(3){background:var(--orange)}
+.taskRank .tasks td:nth-child(2),.taskRank .tasks th:nth-child(2){text-align:left}
+.taskRank .tasks :is(th,td):first-child{width:34px;padding-right:0}
+.taskRank .tasks tr:hover td{background:var(--hover);cursor:pointer}
+.taskRank .tasks .row{justify-content:flex-start}
+.taskName,.tasks td:nth-child(2) small{display:block;max-width:clamp(176px,21vw,390px);text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.taskName{font-weight:600;text-align:left}
+.taskName:hover{color:var(--blue)}
+input.taskPick{padding:0;width:16px;height:16px;accent-color:var(--blue);cursor:pointer;vertical-align:middle}
+.taskLabels{margin:4px 0 0 30px;display:flex;gap:3px;flex-wrap:wrap;max-width:260px}
+.taskTag{display:inline-block;padding:3px 7px;border-radius:5px;background:var(--accent);color:var(--blue);font-size:11px;margin:3px 4px 0 0;overflow-wrap:anywhere}
+.bill{min-width:0;font-size:13px;line-height:1.65}
+.bill .billStats,.budgetLine{background:var(--hover);padding:15px 18px;border-radius:11px}
+.billLegend{margin-bottom:8px}
+.billLegend span:before{content:"";width:8px;height:8px;border-radius:3px;background:var(--blue);display:inline-block;margin-right:7px}
+.billLegend span:nth-child(2):before{background:var(--green)}
+.billLegend span:nth-child(3):before{background:var(--orange)}
+.bill h3{font-size:15px;margin:22px 0 12px}
+.bill p,.bill ul,.billQuota{margin:9px 0;color:var(--muted)}
+.bill ul{padding-left:19px}
+.bill li{margin:3px 0}
+.taskIssue{display:flex;flex-wrap:wrap;gap:6px 18px;padding:8px 12px;border-radius:6px;background:var(--hover);margin:5px 0}
+.taskIssue time{color:var(--muted)}
+.billQuota{margin:16px 0;border-left:3px solid var(--blue);background:var(--accent);border-radius:0 9px 9px 0;padding:10px 13px}
+.billQuota b,.billQuota small{display:block}
+.billQuota b{color:var(--ink)}
+.budgetLine{grid-template-columns:repeat(3,minmax(0,1fr));margin:8px 0 14px}
+.budgetLine strong{font-size:17px}
+.taskFields label{display:block;margin:0 0 14px}
+.taskFields input{display:block;width:100%;margin-top:6px}
+.pickedList{max-height:140px;overflow:auto;font-size:13px;line-height:1.8;overflow-wrap:anywhere}
+.bill .tablebox th{position:sticky;top:0}
+.bill #table-taskCalls{max-height:440px}
+.bill .taskCalls td:nth-child(2),.bill .taskCalls th:nth-child(2){text-align:left}
+@media(max-width:840px){.billStats{grid-template-columns:repeat(2,minmax(0,1fr))}.taskRank .row{flex-wrap:wrap}.taskRank .tasks .row{flex-wrap:nowrap}.taskRank .search{width:178px}.budgetLine{grid-template-columns:1fr}.bill .billStats,.budgetLine{padding:12px}.bill .billStats strong{font-size:16px}}
+@media(max-width:480px){.billStats strong{font-size:16px}.billStats small{font-size:11px}.bill .billStats{gap:10px}.bill .head{align-items:flex-start;justify-content:flex-start}.dlgFoot:has([data-act=taskReport]){flex-wrap:wrap;padding:10px}.dlgFoot:has([data-act=taskReport]) button{font-size:12px;padding:0 9px}.billLegend{flex-direction:column}.taskRank .head>div{max-width:100%}}

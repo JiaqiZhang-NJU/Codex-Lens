@@ -179,6 +179,14 @@ class Report:
            c.billing,coalesce(nullif(c.path,''),nullif(s.path,''),nullif(r.path,''),'未记录项目') as path,
            c.project,c.slot,c.d,c.m,c.factor,c.output_factor,c.priority,s.kind,s.parent,s.fork,s.root,s.archive
           FROM calls c JOIN threads s ON s.sid=c.sid LEFT JOIN threads r ON s.root=r.sid WHERE c.hidden=0""")
+        self.partial = any(
+            t not in (0, END) and t != times(t // 60000)[0] for t in (self.a, self.b)
+        )
+        db.execute(f"""CREATE TEMP VIEW priced_calls AS
+           SELECT raw.*,1 n,t start,t end,
+            (i-c-w)*factor*inrate*{speed}/1e6 p0,c*factor*readrate*{speed}/1e6 p1,
+            w*factor*inrate*{speed}*{write}/1e6 p2,o*output_factor*outrate*{speed}/1e6 p3
+           FROM raw LEFT JOIN prices ON raw.model=prices.name AND t>=prices.since AND t<prices.until""")
         self.private = None
         if self.cfg["hideNames"]:
             self.private = {
@@ -265,7 +273,9 @@ class Report:
     def aggregate(
         self, key="", limit=0, page=1, order="total", extra="", where=None, search=False
     ):
-        clause, args = where or self.where()
+        exact = self.partial and where is None
+        source = "priced_calls" if exact else "priced"
+        clause, args = where or self.where(exact)
         select = f"{key} AS key," if key else ""
         group = f" GROUP BY {key}" if key else ""
         if search and self.search:
@@ -277,7 +287,15 @@ class Report:
             group += " LIMIT ? OFFSET ?"
             args = args + [limit, (page - 1) * limit]
         rows = self.db.execute(
-            "SELECT " + select + STATS + " FROM priced WHERE " + clause + extra + group,
+            "SELECT "
+            + select
+            + STATS
+            + " FROM "
+            + source
+            + " WHERE "
+            + clause
+            + extra
+            + group,
             args,
         )
         result = [report_row(r) for r in rows]
@@ -360,6 +378,13 @@ class Report:
             self.project(k)
         return dict(options=fields, **self.metadata())
 
+    def task_board(self):
+        from tasks import Tasks
+
+        if not hasattr(self, "_tasks"):
+            self._tasks = Tasks(self)
+        return self._tasks
+
     def query(self):
         route = self.route
         if route in ("settings", "quota"):
@@ -367,6 +392,8 @@ class Report:
         out = {"summary": self.aggregate()}
         if "project" in self.filters:
             self.project(self.filters["project"])
+        if route == "tasks":
+            out.update(self.task_board().listing())
         if route in ("overview", "reports", "costs"):
             out["bins"] = self.aggregate(UNITS[self.unit], order="")
         if route == "overview":
@@ -430,6 +457,8 @@ class Report:
         return dict(out, **self.metadata())
 
     def detail(self):
+        if self.route == "tasks":
+            return self.task_board().detail()
         page = self.page
         clause, args = self.where(True)
         total = self.aggregate()
@@ -457,12 +486,17 @@ class Report:
     def csv(self, fp):
         search = self.route in ("projects", "sessions", "models") and bool(self.search)
         clause, args = self.where(True, search=search)
+        source = "raw"
+        if self.route == "tasks":
+            self.task_board().detail()
+            source = "chosen"
+            clause, args = "1", []
         writer = csv.writer(fp, quoting=csv.QUOTE_ALL)
         fp.write("\ufeff")
         writer.writerow(HEADERS)
         count = 0
         for row in self.db.execute(
-            "SELECT * FROM raw WHERE " + clause + " ORDER BY t,rid", args
+            "SELECT * FROM " + source + " WHERE " + clause + " ORDER BY t,rid", args
         ):
             r = dict(row)
             m = r["model"]

@@ -1,3 +1,4 @@
+import {billDialog,editTask,changeNotes,saveReport} from './tasks.js';
 import {bookActions,bookAction} from './ledger.js';
 import {day,span,add,DAY,rows,safeCell} from './calc.js';
 import {$,icon,act,num,time,label,metrics,esc} from './widgets.js';
@@ -53,6 +54,7 @@ function route(){
  const h=location.hash.slice(1);
  v.route=Object.hasOwn(names,h)?h:'overview';
  v.sort=v.sorts?.[v.route]||(v.route==='sessions'?'end':v.route==='costs'?'cost':'total');
+ v.picked=new Set();v.pickNames={};
  v.page=1;v.search='';v.metric=v.route==='costs'?'cost':'token';v.exclude=[];
  document.body.classList.remove('menuOpen');
  if(dlg.open)dlg.close();
@@ -78,7 +80,7 @@ function paintTheme(){document.documentElement.dataset.theme=v.cfg.theme}
 function query(){
  const {route,a,b,now,sort,unit,filters,search}=v;
  const key=route==='sessions'?v.sessionMode:route==='models'?v.group:route==='overview'?v.tab:'project';
- const page=['models','projects','sessions','costs'].includes(route)?v.page:1;
+ const page=['models','projects','sessions','tasks','costs'].includes(route)?v.page:1;
  return {route,a,b,now,sort,unit,filters,search,key,page}
 }
 function remember(){
@@ -236,7 +238,7 @@ function open(html){
  dlg.querySelector('button')?.focus({preventScroll:true})
 }
 function close(){dlg.close()}
-function resetList(){v.search='';v.page=1}
+function resetList(){v.search='';v.page=1;v.picked=new Set();v.pickNames={}}
 function period(k){
  v.preset=k;
  const [a,b]=span(k,Date.now(),v.data.stats.first,v.custom);
@@ -260,9 +262,21 @@ async function download(report=false,detail=false){
   blob=await r.blob()
  }
  const url=URL.createObjectURL(blob),a=document.createElement('a');
- a.href=url;a.download='Codex-Lens_'+(report?v.unit+'_':'')+day(p.a)+'_'+day(p.b-1)+'.csv';a.click();
+ a.href=url;a.download=p.task?'Codex-Lens-task.csv':'Codex-Lens_'+(report?v.unit+'_':'')+day(p.a)+'_'+day(p.b-1)+'.csv';a.click();
  setTimeout(()=>URL.revokeObjectURL(url),30000);
  toast(report?'已生成 '+num(items.length)+' 条记录':'已生成完整明细')
+}
+async function showTask(params,page=1){
+ const seq=++detailSerial,old=v.detail;
+ const rev=old&&params.snapshot?old.rev:lastPulse;
+ let data;
+ try{data=await request('detail',{...params,page})}
+ catch(err){if(err.status===409){updateNote(true);return}if(err.status===400){toast('该任务已变更，请刷新排行');return}throw err}
+ if(seq!==detailSerial||v.route!=='tasks'){if(!params.snapshot)forget({params:data});return}
+ if(!params.snapshot&&old)forget(old);
+ v.detail={data,params:{...params,snapshot:data.snapshot},rev};
+ open(billDialog(v,modal));updateNote();
+ if(page>1||params.snapshot)$('#taskTimeline')?.scrollIntoView({block:'start'})
 }
 async function showDetail(title,params,page=1){
  const seq=++detailSerial,old=v.detail;
@@ -333,6 +347,20 @@ async function desktopAction(a,x,btn){
 async function handle(btn){
  const {act:a,value:x,key}=btn.dataset;
  hideTip();
+ if(a==='taskBill')return showTask({...query(),search:'',task:x});
+ if(a==='taskAll')return showTask({route:'tasks',task:x,fullScope:true});
+ if(a==='taskPage')return showTask(v.detail.params,+x);
+ if(a==='taskReload')return showTask({...v.detail.params,snapshot:undefined});
+ if(a==='taskReport'){saveReport(v);toast('已生成任务分析报告');return}
+ if(a==='taskClear'){v.picked=new Set();v.pickNames={};paint();return}
+ if(['taskEdit','taskMerge','taskSplit'].includes(a))return open(editTask(v,a,x,modal));
+ if(a==='taskCommit'){
+  let taskNotes;
+  try{taskNotes=changeNotes(v,x,btn.dataset.mode,$('#taskName')?.value,$('#taskTags')?.value)}
+  catch(e){toast(e.message);return}
+  v.picked=new Set();v.pickNames={};v.search='';v.page=1;
+  return save({taskNotes})
+ }
  if(bookActions.has(a)){await saveQueue;return bookAction(a,x,{v,open,request,options,save,toast,sync,close})}
  switch(a){
  case 'retry':return sync();
@@ -420,6 +448,13 @@ document.addEventListener('click',e=>{
  if(btn&&!btn.disabled)handle(btn).catch(err=>{console.error(err);toast('操作失败，请重试')})
 });
 document.addEventListener('change',e=>{
+ if(e.target.classList.contains('taskPick')){
+  const k=e.target.dataset.task;
+  v.pickNames??={};
+  if(e.target.checked){v.picked.add(k);v.pickNames[k]=v.report.list.find(r=>r.k===k).name}
+  else{v.picked.delete(k);delete v.pickNames[k]}
+  paint();return
+ }
  const k=e.target.dataset.sel;
  if(!k||dlg.open)return;
  if(k==='quotaAccount'){v.filters.account=e.target.value;resetList();render();return}
@@ -432,6 +467,7 @@ document.addEventListener('input',e=>{
  if(el.closest('.simulator')){movePlan(v,el);return}
  if(el.id==='search'){
   v.search=el.value;v.page=1;
+  if(v.route==='tasks'){clearTimeout(v.debounce);v.debounce=setTimeout(()=>render(),200);return}
   render();return
  }
  if(el.id==='findProject'){

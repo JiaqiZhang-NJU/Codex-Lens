@@ -34,3 +34,4 @@ jobs:
       - run: python tests/live_pages.py dist/CodexLens.exe
       - run: python tests/ledger_ui.py dist/CodexLens.exe
       - run: python tests/forecast_ui.py dist/CodexLens.exe
+      - run: python tests/task_ui.py dist/CodexLens.exe

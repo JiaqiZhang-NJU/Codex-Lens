@@ -27,6 +27,7 @@ export const windowName=m=>m===10080?'每周':m%1440===0?(m/1440)+' 天':m%60===
 export const role={main:'主会话',agent:'子智能体',review:'自动审批'};
 export const tierName={default:'标准 / 未标记',priority:'快速',ultrafast:'极速',flex:'Flex',fast:'快速'};
 const paths={
+ tasks:'M9 5H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-4M9 3h6v4H9zM8 14l2.5 2.5L16 11',
  quality:'m12 2 8 3v6c0 5-3 8-8 11-5-3-8-6-8-11V5l8-3ZM8 12l3 3 5-6',
  reports:'M3 4h18v16H3zM3 9h18M3 14h18M10 9v11',
  overview:'M3 4a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v6H3zM14 3h6a1 1 0 0 1 1 1v4h-7zM3 14h7v7H4a1 1 0 0 1-1-1zM14 12h7v8a1 1 0 0 1-1 1h-6z',

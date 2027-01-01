@@ -43,12 +43,18 @@ CREATE INDEX IF NOT EXISTS samples_thread ON samples(sid);
 CREATE INDEX IF NOT EXISTS samples_source ON samples(fid);
 CREATE INDEX IF NOT EXISTS samples_time ON samples(t);
 """
-ROLLUP = """INSERT INTO hourly
- SELECT sid,slot,d,m,project,model,effort,tier,coalesce(nullif(provider,''),'未知'),
+UNITS = """ SELECT sid,slot,d,m,project,model,effort,tier,coalesce(nullif(provider,''),'未知'),
  coalesce(nullif(account,''),'anonymous'),billing,priority,min(t),max(t),count(*),
- sum(i),sum(c),sum(w),sum(o),sum(q),sum((i-c-w)*factor),sum(c*factor),sum(w*factor),sum(o*output_factor)
- FROM calls WHERE hidden=0 AND sid=?
- """
+ sum(i),sum(c),sum(w),sum(o),sum(q),sum((i-c-w)*factor),sum(c*factor),sum(w*factor),sum(o*output_factor)"""
+VISIBLE = " FROM calls WHERE hidden=0 AND sid=?"
+ROLLUP = "INSERT INTO hourly " + UNITS + VISIBLE
+# Regenerable on upgrade. Keep the portable backup schema unchanged.
+TASK_DDL = """
+CREATE TABLE IF NOT EXISTS task_hours AS SELECT hourly.*,cast('' AS TEXT) turn FROM hourly WHERE 0;
+CREATE INDEX IF NOT EXISTS task_time ON task_hours(slot);
+CREATE INDEX IF NOT EXISTS task_source ON task_hours(sid,slot);
+"""
+TASK_ROLLUP = "INSERT INTO task_hours " + UNITS + ",turn" + VISIBLE
 GROUP = " GROUP BY slot,project,model,effort,tier,provider,account,billing,priority"
 
 
@@ -126,7 +132,7 @@ class Index:
         if version > SCHEMA:
             db.close()
             raise ValueError("Unsupported newer cache")
-        db.executescript(DDL)
+        db.executescript(DDL + TASK_DDL)
         self.migrate = version != SCHEMA
         self.files = {
             Path(path): json.loads(data)
@@ -135,6 +141,30 @@ class Index:
         self.zone = dumps([time.tzname, time.timezone, time.daylight])
         self.reset = self.migrate or self.setting("zone") != self.zone
         self.count = len(self.files)
+        if not self.reset and self.setting("taskCatalog") != self.catalog():
+            # Older binaries can update the source ledger without maintaining this rollup.
+            with db:
+                db.execute("DELETE FROM task_hours")
+                for (sid,) in db.execute("SELECT sid FROM threads"):
+                    db.execute(TASK_ROLLUP + GROUP + ",turn", (sid,))
+                self.put("taskCatalog", self.catalog())
+
+    def catalog(self):
+        return logs.digest(
+            dumps(
+                sorted(
+                    (
+                        s["fid"],
+                        s["sid"],
+                        s["mtime"],
+                        s["size"],
+                        s.get("marker", ""),
+                        s["n"],
+                    )
+                    for s in self.files.values()
+                )
+            ).encode()
+        )
 
     def setting(self, name):
         row = self.db.execute("SELECT value FROM state WHERE k=?", (name,)).fetchone()
@@ -260,7 +290,7 @@ class Index:
                             dirty[s["sid"]] = None
                     for table in ("calls", "samples"):
                         db.execute("UPDATE " + table + " SET hidden=0 WHERE hidden<>0")
-                for table in ("threads", "hourly", "state"):
+                for table in ("threads", "hourly", "task_hours", "state"):
                     db.execute("DELETE FROM " + table)
                 times.cache_clear()
                 changed = True
@@ -452,6 +482,7 @@ class Index:
             copies = grouped.get(sid)
             if not copies:
                 db.execute("DELETE FROM hourly WHERE sid=?", (sid,))
+                db.execute("DELETE FROM task_hours WHERE sid=?", (sid,))
                 db.execute("DELETE FROM threads WHERE sid=?", (sid,))
                 continue
             path, s = copies[0]
@@ -514,6 +545,8 @@ class Index:
                 args += list(slots)
             db.execute("DELETE FROM hourly WHERE sid=?" + where, args)
             db.execute(ROLLUP + where + GROUP, args)
+            db.execute("DELETE FROM task_hours WHERE sid=?" + where, args)
+            db.execute(TASK_ROLLUP + where + GROUP + ",turn", args)
             db.execute(
                 "INSERT OR REPLACE INTO threads VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
@@ -531,6 +564,8 @@ class Index:
                     s["n"] + merged - inherited,
                 ),
             )
+
+        self.put("taskCatalog", self.catalog())
 
     def stats(self):
         layout = self.layout()

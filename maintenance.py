@@ -12,7 +12,7 @@ from storage import SCHEMA, DDL
 import metrics
 import preferences
 
-VERSION = "1.5.0"
+VERSION = "1.6.0"
 SITE = "https://jqzhang.top/codex-lens/"
 ID = r"\d{8}-\d{6}-\d{6}"
 FILES = ("usage.db", "settings.json", "view.json")
@@ -72,6 +72,10 @@ def backup(index, cfg, view, auto=False, period=""):
     directory.mkdir(parents=True)
     with closing(sqlite3.connect(directory / "usage.db")) as copy:
         index.db.backup(copy)
+        # This optional table is rebuilt from calls when opening a restored backup.
+        with copy:
+            copy.execute("DROP TABLE IF EXISTS task_hours")
+            copy.execute("DELETE FROM state WHERE k='taskCatalog'")
         if copy.execute("PRAGMA quick_check").fetchone()[0] != "ok":
             raise ValueError("database check")
     dump(directory / "settings.json", cfg)

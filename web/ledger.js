@@ -76,7 +76,7 @@ export async function bookAction(a,x,ctx){
  if(a==='health'){
    wait('正在核对账本');
    const t=await request('health',{});
-   return open(modal(t.ok?'完整性检查通过':'统计需要修复',`<p>数据库自检${t.integrity?'通过':'异常'}。共 ${num(t.rows)} 条调用，明细 ${num(t.total)} Token，小时汇总 ${num(t.hourly)} Token。会话计数 ${num(t.sessions)} 条。</p><p>修复会先创建备份，再重建汇总和索引。</p>`,back+button('repair','备份并修复')))
+   return open(modal(t.ok?'完整性检查通过':'统计需要修复',`<p>数据库自检${t.integrity?'通过':'异常'}。共 ${num(t.rows)} 条调用，明细 ${num(t.total)} Token，小时汇总 ${num(t.hourly)} Token，任务汇总 ${num(t.tasks)} Token。会话计数 ${num(t.sessions)} 条。</p><p>修复会先创建备份，再重建汇总和索引。</p>`,back+button('repair','备份并修复')))
  }
  if(a==='repair')return confirm('修复账本','将先备份当前数据，再从日志和保留的历史记录重建统计。','confirmRepair');
  if(a==='confirmRepair'){wait('正在重建');const t=await request('repair',{});return show(t.ok?'修复与复核完成':'仍有不一致','操作前的备份已保留。')}
